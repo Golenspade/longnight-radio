@@ -1,8 +1,9 @@
 import './style.css';
 import { endings, stages, tutorial } from './story.mjs';
+import { repairExercise } from './workbench.mjs';
 import {
-  activeStage, advance, captureSignal, finishTutorial, isLocked, machineSnapshot, newGame, outcome,
-  progressOf, pulseRepair, restart, restoreSave, rewind, routes, saveKey, setTuning, signalStrength,
+  activeStage, advance, applyRepair, captureSignal, finishTutorial, inspectRepair, legacySaveKey, machineSnapshot, newGame, outcome,
+  restart, restoreSave, rewind, routes, saveKey, setTuning,
   submitChoice, totalRecords,
 } from './game.mjs';
 import { createWorld } from './world.mjs';
@@ -40,14 +41,15 @@ let state;
 try {
   const raw = localStorage.getItem(saveKey);
   revision = getRevision(raw);
-  state = restoreSave(raw);
+  state = restoreSave(raw ?? localStorage.getItem(legacySaveKey));
 } catch {
   storageAvailable = false;
   state = newGame();
 }
 let tutorialStep = state.tutorialDone ? -1 : 0;
-let tutorialRepairAt = null;
-let trialDial = .12;
+let practice = { ...newGame(), tuning: .12 };
+let repairSignature = '';
+let repairFeedback = '';
 let camera = 'station';
 let worldEnding = state.phase === 'done' ? outcome(state.choices) : null;
 let noteTimer;
@@ -128,6 +130,7 @@ function syncSave(raw) {
   revision = newRevision;
   const previous = state;
   state = restoreSave(raw);
+  if (state.stage !== previous.stage || state.module !== previous.module) repairFeedback = '';
   if (state.tutorialDone) tutorialStep = -1;
   worldEnding = state.phase === 'done' ? outcome(state.choices) : null;
   if (previous.sound && !state.sound) silenceAudio();
@@ -152,23 +155,15 @@ function persist() {
 }
 
 function currentMachine() {
-  if (tutorialStep === -1) {
-    return { ...machineSnapshot(state), flash: performance.now() < flashUntil };
-  }
-  return {
-    phase: tutorialStep === 1 ? 'repair' : tutorialStep === 2 ? 'tune' : 'tutorial',
-    stage: 0, tuning: trialDial, target: .48, frequency: '137.500', currentRepair: tutorialStep === 1 ? 0 : -1,
-    repairs: [tutorialStep < 2 ? practiceProgress() : 1, 0, 0], progress: practiceProgress(),
-    activeBands: 1, locked: practiceLock(), strength: practiceStrength(), flash: performance.now() < flashUntil,
-  };
+  const session = tutorialStep < 0 ? state : practice;
+  const machine = machineSnapshot(session);
+  if (tutorIdle()) machine.phase = 'tutorial';
+  return { ...machine, flash: performance.now() < flashUntil };
 }
 
-function practiceProgress() { return tutorialRepairAt == null ? 0 : bounded((Date.now() - tutorialRepairAt) / 1100); }
-function practiceLock() { return Math.abs(trialDial - .48) < .148; }
-function practiceStrength() { return bounded(1 - Math.abs(trialDial - .48) * 2.2); }
 function nextTutorial(step) {
   tutorialStep = step;
-  if (step === 2) trialDial = .12;
+  repairFeedback = '';
   render();
   if (step === 3) $('dialogue-next').focus({ preventScroll: true });
 }
@@ -190,7 +185,7 @@ function renderTutorial() {
   if (tutorialStep < 0) return;
   set($('dialogue-step'), `${digits(tutorialStep + 1)} / 04`);
   set($('dialogue-text'), tutorial[tutorialStep].text);
-  set($('dialogue-next'), ['接受委托', '定位检修仓', '自动校准', '开始值班'][tutorialStep]);
+  set($('dialogue-next'), ['接受委托', '定位检修仓', '靠近调谐旋钮', '开始值班'][tutorialStep]);
 }
 
 function renderStage() {
@@ -203,7 +198,7 @@ function renderStage() {
   skipLink.href = tutorIdle() ? '#dialogue-next' : '#console';
   set(skipLink, tutorIdle() ? '跳到当前对话' : '跳到操作台');
   $('auto-indicator').dataset.auto = String(state.auto);
-  set($('auto-copy'), state.auto ? '自动守听 · 开' : '自动守听 · 关');
+  set($('auto-copy'), state.auto ? '扫频辅助 · 开' : '手动值班');
   set($('track-title'), inTutorial ? '任务简报' : state.phase === 'done' ? '观测结束' : `${digits(state.stage + 1)} / ${stages.length} 关`);
   dots.forEach((dot, index) => {
     const phase = !inTutorial && (state.phase === 'done' || index < state.stage) ? 'complete'
@@ -249,34 +244,75 @@ function renderInbox(inTutorial) {
 
 function tutorIdle() { return tutorialStep === 0 || tutorialStep === 3; }
 
-function renderModules() {
-  const band = activeStage(state).bands;
-  const index = tutorialStep === 1 ? 0 : state.module;
-  const signature = `${state.stage}:${index}:${tutorialStep}`;
+function renderModules(stage, index) {
+  const signature = `${stage.id}:${index}:${tutorialStep}`;
   if (signature === moduleSignature) return;
   moduleSignature = signature;
-  const focused = [...$('module-row').children].indexOf(document.activeElement);
-  $('module-row').replaceChildren(...band.map((part, i) => {
+  const row = $('module-row');
+  const focused = row.contains(document.activeElement);
+  row.replaceChildren(...stage.bands.map((part, i) => {
     const item = button(i < index ? `✓ ${part}` : part, () => onAction(`repair${i}`), 'module');
     item.dataset.state = i < index ? 'complete' : i === index ? 'current' : 'waiting';
     item.disabled = i !== index;
-    item.setAttribute('aria-label', i === index ? `检修${part}` : `${part}，${i < index ? '已完成' : '待处理'}`);
+    item.setAttribute('aria-label', i === index ? `检测${part}` : `${part}，${i < index ? '已完成' : '待处理'}`);
     return item;
   }));
-  if (focused >= 0) {
-    const replacement = [...$('module-row').children].find(item => !item.disabled);
-    (replacement || $('view-button')).focus({ preventScroll: true });
+  if (focused) row.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+}
+
+function renderRepair(m, stage) {
+  renderModules(stage, m.currentRepair);
+  const report = $('repair-report');
+  const detail = repairExercise(m.stage, m.currentRepair);
+  $('repair-button').hidden = m.inspecting;
+  set($('control-copy'), m.inspecting ? `${stage.bands[m.currentRepair]} · 检测报告`
+    : tutorialStep === 1 ? '打开供电闸，读取检测报告。' : stage.fault);
+  report.hidden = !m.inspecting;
+  if (!m.inspecting) return;
+  const signature = `${m.stage}:${m.currentRepair}`;
+  if (signature !== repairSignature) {
+    repairSignature = signature;
+    set($('diagnosis'), detail.report);
+    $('repair-options').replaceChildren(...detail.options.map(([id, label]) =>
+      button(label, () => chooseRepair(id), 'subtle')));
   }
+  set($('repair-feedback'), repairFeedback);
+}
+
+function chooseRepair(option) {
+  if (syncSave()) return;
+  const session = tutorialStep === 1 ? practice : state;
+  if (session.phase !== 'repair' || !session.inspecting) return;
+  const index = session.module;
+  if (!applyRepair(session, option)) {
+    repairFeedback = repairExercise(session.stage, index).rejection;
+    renderControls();
+    return;
+  }
+  repairFeedback = '';
+  flashUntil = performance.now() + 420;
+  if (state.sound) playSignal('fault', 'relay');
+  if (tutorialStep === 1) {
+    nextTutorial(2);
+  } else {
+    const part = activeStage(session).bands[index];
+    persist();
+    renderControls();
+    notify(`${part} · 校验通过`);
+  }
+  const next = session.phase === 'tune' ? nodes.dial : $('module-row').querySelector('button:not(:disabled)');
+  next?.focus({ preventScroll: true });
 }
 
 const phaseNames = { repair: '设备检修', tune: '频率捕获', capture: '信号归档', story: '本关记录完成', done: '本轮值班完成' };
 function renderControls() {
   const m = currentMachine();
-  const stage = activeStage(state);
+  const stage = stages[m.stage];
   const hidden = tutorIdle();
   const expectChoice = !hidden && state.phase === 'story' && stage.decision;
   set($('phase-label'), phaseNames[m.phase] ?? '第七观测站');
   $('repair-controls').hidden = m.phase !== 'repair';
+  if (m.phase !== 'repair') $('repair-report').hidden = true;
   $('tune-controls').hidden = m.phase !== 'tune';
   $('passive-controls').hidden = !['capture', 'story', 'done'].includes(m.phase);
   const jump = $('continue-button');
@@ -284,19 +320,21 @@ function renderControls() {
   set(jump, expectChoice ? '查看观测决定' : '查看本轮结局');
   $('work-progress').value = m.progress * 100;
   set($('phase-status'), hidden ? ''
-    : m.phase === 'tune' && m.locked ? '频率已锁定'
+    : m.phase === 'tune' ? `${m.captured.length} / ${m.carriers} 路`
       : expectChoice ? '等候你的决定'
         : `${Math.round(m.progress * 100)}%`);
   if (m.phase === 'repair') {
-    renderModules();
-    set($('control-copy'), tutorialStep === 1 ? '点击场景中发亮的供电闸开始检修。' : stage.fault);
-    set($('repair-button'), tutorialStep === 1 ? '启动检修' : state.auto ? '辅助检修' : '手动检修');
+    renderRepair(m, stage);
   } else if (m.phase === 'tune') {
-    set($('control-copy'), tutorialStep === 2 ? '试着拖动机器旋钮，或使用下方滑块。' : '调动机器旋钮，信号稳定后即可捕获。');
-    if (document.activeElement !== nodes.dial || state.auto && state.tuneHold === 0 && tutorialStep < 0) {
-      nodes.dial.value = Math.round(m.tuning * 1000);
-    }
-    set($('signal-label'), `信号强度 ${Math.round(m.strength * 100)}%`);
+    set($('control-copy'), tutorialStep === 2 ? '拖动旋钮，让游标对上波形峰顶，再按捕获。'
+      : m.carriers > 1 ? `需要分别捕获 ${m.carriers} 路窄带。宽峰是干扰。`
+        : m.spectrum.some(peak => peak.kind === 'noise') ? '捕获窄峰，避开宽峰干扰。'
+          : '拖动旋钮，让游标对上峰顶，再按捕获。');
+    const dialValue = Math.round(m.tuning * 1000);
+    if (Number(nodes.dial.value) !== dialValue) nodes.dial.value = dialValue;
+    const status = { search: '搜索中', locked: '已锁定', noise: '宽峰干扰', recorded: '此路已捕获' }[m.status];
+    set($('signal-label'), `${status} · 信号 ${Math.round(m.strength * 100)}%`);
+    set($('dial-reading'), `${(Number(m.frequency) + (m.tuning - m.target) * .22).toFixed(3)} MHz`);
     $('capture-button').disabled = !m.locked;
   } else if (m.phase === 'capture') {
     set($('control-copy'), `正在解调信号 · 本关已入档 ${state.record} / ${stage.records.length}`);
@@ -310,7 +348,7 @@ function renderControls() {
     : m.phase === 'repair' ? '接收机检修中' : m.phase === 'tune' ? '测读载频'
       : m.phase === 'capture' ? '持续守听' : m.phase === 'story' ? '记录本轮值班' : '已交班');
   const percent = tutorialStep >= 0 ? 25 + tutorialStep * 16
-    : m.phase === 'repair' ? (m.currentRepair + m.progress) / stage.bands.length * 72 + 16 : 100;
+    : m.phase === 'repair' ? m.progress * 72 + 16 : 100;
   $('health').style.width = `${percent}%`;
 }
 function updateMotionSetting() {
@@ -331,7 +369,7 @@ function sceneMarker(project) {
     return;
   }
   const m = currentMachine();
-  const action = m.phase === 'repair' ? `repair${m.currentRepair}`
+  const action = m.phase === 'repair' && !m.inspecting ? `repair${m.currentRepair}`
     : m.phase === 'tune' ? m.locked ? 'capture' : 'tune' : null;
   const position = action ? project(action) : null;
   nodes.mark.hidden = !position;
@@ -345,42 +383,40 @@ function sceneMarker(project) {
 }
 
 function onAction(action) {
-  if (syncSave()) return;
-  if (nodes.modal.open || tutorIdle()) return;
+  if (syncSave() || nodes.modal.open || tutorIdle()) return;
+  const session = tutorialStep < 0 ? state : practice;
   if (action.startsWith('repair')) {
-    const index = Number(action.slice(-1));
-    if (tutorialStep === 1 && index === 0) {
-      tutorialRepairAt ??= Date.now();
-      return;
-    }
-    if (tutorialStep >= 0) return;
     step();
-    if (pulseRepair(state, index)) {
-      flashUntil = performance.now() + 300;
-      if (state.sound) playSignal('fault', 'relay');
-      persist();
+    if (inspectRepair(session, Number(action.slice(-1)))) {
+      if (session === state) persist();
       renderControls();
+      $('repair-options').querySelector('button')?.focus({ preventScroll: true });
     }
   } else if (action === 'tune') {
-    if (tutorialStep === 2) tune(practiceLock() ? trialDial + .035 : trialDial + (.48 - trialDial) * .61);
-    else if (state.phase === 'tune') tune(state.tuning + (activeStage(state).target - state.tuning) * .59);
-  } else if (action === 'capture') {
-    if (tutorialStep === 2 && practiceLock()) {
-      flashUntil = performance.now() + 480;
+    tune(session.tuning + (session.tuning >= .98 ? -.024 : .024));
+  } else if (action === 'capture' && captureSignal(session)) {
+    flashUntil = performance.now() + 480;
+    if (session === practice) {
       if (state.sound) playSignal('observation', 'training');
       nextTutorial(3);
-    } else if (tutorialStep < 0 && captureSignal(state)) {
-      flashUntil = performance.now() + 480;
-      persist();
-      render();
+      return;
     }
+    if (state.sound) playSignal('observation', 'lock');
+    // Start the archive clock at the press, even after a stalled display.
+    state.lastAt = Date.now();
+    persist();
+    render();
+    const count = machineSnapshot(state).carriers;
+    if (count > 1) notify(`载频已捕获 ${state.captured.length} / ${count}`);
+    (state.phase === 'tune' ? nodes.dial : nodes.controls).focus({ preventScroll: true });
   }
 }
 
 function tune(value) {
-  if (syncSave()) return;
-  if (tutorialStep === 2) trialDial = bounded(value);
-  else if (tutorialStep < 0 && setTuning(state, value)) persist();
+  if (syncSave() || nodes.modal.open) return;
+  const session = tutorialStep < 0 ? state : practice;
+  if (!setTuning(session, value)) return;
+  if (session === state) persist();
   renderControls();
 }
 
@@ -523,11 +559,11 @@ function showArchive(index = state.stage, focusSelector = 'h2') {
 
 function showSettings(focusSelector = 'h2') {
   show('RX–07 / SETTINGS', '值班设置', body => {
-    paragraphs(body, '进度保存在当前浏览器。离站最多计算 12 小时，遇到剧情决定时会停下等待。');
+    paragraphs(body, '进度保存在当前浏览器。离站期间继续归档已捕获的信号。检修、捕获和剧情决定会等你回来。');
     body.append(el('p', 'note', '羽啾 chu2u 非官方同人游戏 · 免费游玩'));
     const list = el('div', 'setting-list');
     const definitions = [
-      ['auto', '自动守听', '自动进行设备检修、扫频和捕获。关闭后需手动检修和捕获，归档仍自动进行。'],
+      ['auto', '扫频辅助', '帮助游标靠近下一路载频。每路仍需要你确认捕获。'],
       ['sound', '电波音效', '新信号与设备提示使用浏览器合成音。'],
       ['reduced', '减少镜头动效', '关闭鼠标视差，减少镜头及环境动画。'],
     ];
@@ -554,7 +590,8 @@ function showSettings(focusSelector = 'h2') {
     modalActions(body, button('重读折影教程', () => {
       if (!state.tutorialDone) {
         tutorialStep = 0;
-        tutorialRepairAt = null;
+        practice = { ...newGame(), tuning: .12 };
+        repairFeedback = '';
         render();
         nodes.modal.close();
       } else {
@@ -589,11 +626,7 @@ function handle(events, offline = false) {
 }
 
 function step(offline = false) {
-  if (tutorialStep === 1 && practiceProgress() >= 1) nextTutorial(2);
-  if (tutorialStep >= 0) {
-    if (tutorialStep === 1) renderControls();
-    return;
-  }
+  if (tutorialStep >= 0) return;
   handle(advance(state, Date.now()), offline);
   renderControls();
   if (Date.now() - lastSaved > 4500 && state.phase !== 'done' && !(state.phase === 'story' && activeStage(state).decision)) persist();
@@ -602,7 +635,7 @@ function step(offline = false) {
 $('dialogue-next').addEventListener('click', () => {
   if (tutorialStep === 0) nextTutorial(1);
   else if (tutorialStep === 1) changeCamera();
-  else if (tutorialStep === 2) tune(.48);
+  else if (tutorialStep === 2) changeCamera();
   else if (tutorialStep === 3) begin();
 });
 $('skip-intro').addEventListener('click', begin);
@@ -655,7 +688,7 @@ try {
     canvas: nodes.canvas,
     getFrame: () => ({ machine: currentMachine(), tutorial: tutorialStep, camera, ending: worldEnding, reduced: state.reduced || systemReduced.matches }),
     onAction,
-    onTurn: delta => tune((tutorialStep === 2 ? trialDial : state.tuning) + delta),
+    onTurn: delta => tune((tutorialStep < 0 ? state.tuning : practice.tuning) + delta),
     onProjected: sceneMarker,
     onReady: finishBoot,
     onError: recovered => { $('webgl-note').hidden = Boolean(recovered); },

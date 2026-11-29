@@ -210,6 +210,8 @@ function createDisplay(parent, m) {
     const progress = clamp(state.progress);
     const current = state.phase ?? 'tutorial';
     const active = ['tune', 'capture', 'story', 'done'].includes(current);
+    const peaks = state.spectrum ?? [];
+    const captured = state.captured ?? [];
     const locked = current === 'capture' || current === 'tune' && state.locked === true;
     const signal = current === 'tune' ? clamp(state.strength) : progress;
     const nominal = Number(state.frequency ?? '137.500');
@@ -217,7 +219,7 @@ function createDisplay(parent, m) {
 
     // The renderer passes zero time when motion is reduced. The live dials and state still refresh.
     const signature = time === 0
-      ? [current, frequency, state.stage, locked, Math.round(tuning * 583), Math.round(target * 583), Math.ceil(signal * 23)].join(':')
+      ? [current, frequency, state.stage, locked, Math.round(tuning * 583), Math.round(target * 583), Math.ceil(signal * 23), state.inspecting, state.status, captured.join(',')].join(':')
       : '';
     if (frame === previousPaint && signature === previousSignal) return;
     previousPaint = frame;
@@ -251,7 +253,9 @@ function createDisplay(parent, m) {
     context.fillText('MHz', frequencyEnd + 6, 76);
     context.textAlign = 'right';
     context.fillStyle = locked ? '#f2e795' : trace;
-    const readout = current === 'capture' ? 'DECODING' : locked ? 'LOCKED' : active ? 'TRACKING' : 'ON STANDBY';
+    const readout = current === 'capture' ? 'DECODING' : state.inspecting ? 'SERVICE'
+      : state.status === 'recorded' && current === 'tune' ? 'RECORDED'
+        : locked ? 'LOCKED' : active ? 'TRACKING' : 'ON STANDBY';
     context.fillText(readout, 609, 73);
 
     const left = 28;
@@ -276,12 +280,23 @@ function createDisplay(parent, m) {
       context.fillRect(marker, top, 2, bottom - top);
     }
 
+    if (active) {
+      context.fillStyle = '#d2ee9077';
+      for (const peak of peaks) {
+        if (peak.kind !== 'carrier' || !captured.includes(peak.index)) continue;
+        context.fillRect(left + peak.position * plotWidth - 3, top + 3, 7, 8);
+      }
+    }
+
     function waveY(unit) {
-      const gaussian = Math.exp(-Math.pow((unit - target) * 16.5, 2));
+      const crest = active ? peaks.reduce((height, peak) => {
+        const width = peak.kind === 'noise' ? peak.width * 1.23 : peak.width * .78;
+        const amplitude = peak.amplitude * Math.exp(-(((unit - peak.position) / width) ** 2));
+        return Math.max(height, amplitude);
+      }, 0) : 0;
       const ripple = Math.sin(unit * 390 + time * 6.5) * 3 + Math.sin(unit * 244 - time * 5.5) * 3.5;
       const wobble = (Math.sin(unit * 33 + time * 2) + 1) * 4;
-      const strength = active ? 55 + 40 * (1 - Math.abs(target - tuning)) : 16;
-      return bottom - 16 - gaussian * strength - ripple - wobble;
+      return bottom - 16 - crest * 91 - ripple - wobble;
     }
     const traceFade = context.createLinearGradient(0, top, 0, bottom);
     traceFade.addColorStop(0, locked ? '#d4da7ba6' : '#a7c79779');
@@ -456,7 +471,7 @@ export function createMachine() {
     const learning = state.phase === 'tutorial';
     const canTune = state.phase === 'tune' || state.phase === 'capture';
     const locked = state.phase === 'capture' || state.phase === 'tune' && state.locked === true;
-    const signalNearness = clamp(1 - Math.abs(tuning - clamp(state.target)) * 2.7);
+    const signalNearness = clamp(state.strength);
     rotary.rotator.rotation.z = THREE.MathUtils.lerp(rotary.rotator.rotation.z, (0.5 - tuning) * Math.PI * 1.5, smoothing);
     paintLamp(rotary.light, canTune ? (locked ? signalLime : 0x99cbb1) : 0x505c56, canTune ? 0.45 + signalNearness : 0.2);
 
@@ -471,7 +486,7 @@ export function createMachine() {
       const power = Math.max(0.15, repair || (active ? 0.32 + pulsation * 0.13 : 0.15));
       meter.scale.x = power;
       meter.position.x = -0.133 - (1 - power) * 0.068;
-      door.position.z = THREE.MathUtils.lerp(door.position.z, active && repair > 0 && repair < 1 ? 0.084 : 0.064, smoothing);
+      door.position.z = THREE.MathUtils.lerp(door.position.z, active && state.inspecting ? 0.121 : 0.064, smoothing);
     });
 
     signalLights.forEach((light, index) => {
