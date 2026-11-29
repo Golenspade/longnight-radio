@@ -125,6 +125,9 @@
   .controls:has(#repair-controls[data-physical=true]:not([hidden])) {
     bottom: max(78px, calc(env(safe-area-inset-bottom) + 70px));
   }
+  #game:has(#console:not([hidden]) #repair-controls[data-physical=true][data-inspecting=true]:not([hidden])) :is(#objective, #inbox) {
+    visibility: hidden;
+  }
   .bay-field-guide { grid-template-columns: 60px 1fr; gap: 7px; }
   .bay-field-copy b { font-size: 11px; }
   .bay-input-toggle { min-height: 29px; }
