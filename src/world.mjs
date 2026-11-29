@@ -467,6 +467,8 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   const equipment = [...Object.values(machine.targets), sideRadio.hit];
   const characterTargets = Object.values(cast.targets);
   const knownActions = new Set(Object.keys(targets));
+  let activeBay = null;
+  let rackAction = null;
   let dragging = null;
   let oldTime = 0;
   let first = true;
@@ -496,9 +498,13 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     const view = canvas.getBoundingClientRect();
     pointer.set((event.clientX - view.left) / view.width * 2 - 1, 1 - (event.clientY - view.top) / view.height * 2);
     ray.setFromCamera(pointer, camera);
+    if (activeBay) {
+      if (!activeBay.ready) return null;
+      return ray.intersectObjects(activeBay.inputs.map(item => item.hit), false)[0]?.object.userData.action ?? null;
+    }
     const characters = castStage.visible ? characterTargets.filter(item => item.parent.visible) : [];
     const hit = ray.intersectObjects(equipment.concat(characters), true)
-      .find(entry => knownActions.has(entry.object.userData.action));
+      .find(entry => knownActions.has(entry.object.userData.action) && (!entry.object.userData.action.startsWith('repair') || entry.object.userData.action === rackAction));
     if (hit || !size.mobile) return hit?.object.userData.action ?? null;
 
     // The small rotary and capture button benefit from extra touch area outside their geometry.
@@ -527,7 +533,10 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   function move(event) {
     const rect = canvas.getBoundingClientRect();
     hover.set((event.clientX - rect.left) / rect.width - .5, (event.clientY - rect.top) / rect.height - .5);
-    canvas.style.cursor = pick(event) ? 'pointer' : 'default';
+    const action = pick(event);
+    canvas.style.cursor = action ? 'pointer' : 'default';
+    activeBay?.setHover(action);
+    canvas.title = activeBay?.inputs.find(input => input.id === action)?.value ?? '';
     if (dragging?.action !== 'tune') return;
     const difference = event.clientX - dragging.x - (event.clientY - dragging.y) * .45;
     if (!dragging.moved && Math.abs(difference) < 4) return;
@@ -550,11 +559,11 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerup', clickUp);
   canvas.addEventListener('pointercancel', () => { dragging = null; });
-  canvas.addEventListener('pointerleave', () => hover.set(0, 0));
+  canvas.addEventListener('pointerleave', () => { hover.set(0, 0); activeBay?.setHover(null); });
   canvas.addEventListener('wheel', scroll, { passive: false });
 
   function project(action) {
-    const item = targets[action];
+    const item = activeBay?.inputs.find(input => input.id === action)?.hit ?? targets[action];
     if (!item || !item.parent.visible || action in cast.targets && !castStage.visible) return null;
     item.getWorldPosition(vector);
     vector.project(camera);
@@ -579,6 +588,9 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     const lowSan = THREE.MathUtils.clamp((46 - san) / 46, 0, 1);
     const mobile = size.mobile;
     const chase = frame.camera === 'detail';
+    const work = frame.machine.phase === 'repair' && !frame.actor;
+    rackAction = work ? 'repair' + frame.machine.currentRepair : null;
+    activeBay = work && frame.machine.inspecting ? machine.bays[frame.machine.currentRepair] : null;
     const opening = !campaign && (frame.tutorial === 0 || frame.tutorial === 3);
     if (opening && wasTutorial && !catEntered) catEntered = now;
     const amount = frame.reduced ? 1 : THREE.MathUtils.smoothstep(Math.max(0, now - catEntered) / 1350, 0, 1);
@@ -592,6 +604,13 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
       const left = frame.actor === 'mentor' || frame.actor === 'rookie';
       desired.set(mobile ? (left ? .95 : 1.42) : (left ? 2.85 : 2.11), mobile ? 2.8 : 3.07, mobile ? 8.9 : 8.3);
       desiredAim.set(mobile ? (left ? -.47 : .74) : (left ? -.48 : .89), mobile ? 1.43 : 1.56, -.15);
+    } else if (activeBay) {
+      const bayX = machine.group.position.x + (frame.machine.currentRepair - 1) * .8;
+      desiredAim.set(bayX, 1.01, 1.45);
+      desired.set(bayX + .22, 1.87, 2.61);
+    } else if (work) {
+      desiredAim.set(.20, .89, .37);
+      desired.set(mobile ? .28 : .80, 1.62, 3.72);
     } else if (opening) {
       desired.set(mobile ? 1.3 : 4.86, mobile ? 2.45 : 3.13, mobile ? 8.75 : 7.55);
       desiredAim.set(mobile ? -.34 : -.17, mobile ? 1.00 : 1.42, -.24);
@@ -603,7 +622,7 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
       );
       desiredAim.set(mobile ? .23 : chase ? .20 : .33, mobile ? (size.height < 645 && tutorial ? 1.65 : 1.04) : chase ? 1.36 : 1.26, -.12);
     }
-    if (motion) {
+    if (motion && !activeBay) {
       desired.x += hover.x * .31;
       desired.y -= hover.y * .16;
       const sway = lowSan * .073;
@@ -612,9 +631,10 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     }
     const blend = first || frame.reduced ? 1 : 1 - Math.exp(-delta * 4.2);
     if (first) cat.group.position.x = catX;
-    const mobileWidth = opening || frame.actor ? 5.0 : tutorial && !chase ? 4.48 : 3.62;
+    const mobileWidth = work ? 3.10 : opening || frame.actor ? 5.0 : tutorial && !chase ? 4.48 : 3.62;
     const distance = desired.distanceTo(desiredAim);
-    const fov = mobile ? THREE.MathUtils.clamp(360 / Math.PI * Math.atan(mobileWidth / (2 * distance * camera.aspect)), 35, 71) : 36;
+    const fov = activeBay ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.91, .87 / camera.aspect) / (2 * distance)))
+      : mobile ? THREE.MathUtils.clamp(360 / Math.PI * Math.atan(mobileWidth / (2 * distance * camera.aspect)), 35, 71) : 36;
     camera.fov += (fov - camera.fov) * blend;
     camera.updateProjectionMatrix();
     camera.position.lerp(desired, blend);

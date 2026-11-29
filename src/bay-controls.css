@@ -102,3 +102,31 @@
   #repair-controls #module-row { gap: 3px; }
   #repair-options .patch-terminal, #repair-options .plate-fastener { min-height: 32px; }
 }
+
+.bay-input-toggle {
+  color: #e2ead2; background: #39483f; border: 1px solid #708170; padding: 4px 8px;
+  line-height: 1.3; font: 650 11px var(--font); min-height: 27px;
+}
+.bay-field-guide {
+  display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 10px;
+  color: #273f34; background: #e7ecd8; border: 1px solid #a6b89b;
+}
+.bay-sketch { display: block; width: 100%; height: auto; }
+.bay-field-copy { display: grid; gap: 2px; padding: 3px 6px 3px 0; }
+.bay-field-copy small { color: #556749; font-size: 10px; }
+.bay-field-copy b { font-size: 12px; line-height: 1.45; }
+#repair-controls[data-physical=true]:empty,
+#repair-controls[data-physical=true]:not(:has(.bay-field-guide)) { margin: 0; }
+.controls:has(#repair-controls[data-physical=true]:not([hidden])) #repair-report .diagnosis { margin-top: 3px; }
+.controls:has(#repair-controls[data-physical=true]:not([hidden])) #repair-feedback:empty,
+.controls:has(#repair-controls[data-physical=true]:not([hidden])) .task-actions:empty { display: none; }
+.controls:has(#repair-controls[data-physical=true]:not([hidden])) #view-button { display: none; }
+@media (max-width: 690px) {
+  .controls:has(#repair-controls[data-physical=true]:not([hidden])) {
+    bottom: max(78px, calc(env(safe-area-inset-bottom) + 70px));
+  }
+  .bay-field-guide { grid-template-columns: 60px 1fr; gap: 7px; }
+  .bay-field-copy b { font-size: 11px; }
+  .bay-input-toggle { min-height: 29px; }
+}
+.controls:has(.bay-field-guide) :is(#control-copy, #diagnosis) { display: none; }

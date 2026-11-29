@@ -3,6 +3,7 @@ import './campaign.css';
 import './service-ui.css';
 import { createServiceUI } from './service-ui.mjs';
 import { renderBayControls } from './bay-controls.mjs';
+import { repairLayout } from './repair-layout.mjs';
 import { createSideRadio } from './radio.mjs';
 import { clips, songs } from './radio-library.mjs';
 import { characters, chapters, drops, gear, numberNotes, outcomes, supplies } from './campaign-data.mjs';
@@ -52,6 +53,23 @@ try {
 let world;
 let camera = 'station';
 let repairLead = '';
+let webglReady = false;
+let keyboardRepair = false;
+let layoutPart;
+let layout = [];
+function currentLayout() {
+  const part = partToRepair(state);
+  if (part !== layoutPart) {
+    layoutPart = part;
+    layout = repairLayout(part, state.stage, state.module);
+  }
+  return layout;
+}
+function modelRepair() { return webglReady && !keyboardRepair; }
+function focusRepair(selector) {
+  if (modelRepair()) $('world').focus({ preventScroll: true });
+  else document.querySelector(selector)?.focus({ preventScroll: true });
+}
 let bayReaction = null;
 let feedback = '';
 let flashUntil = 0;
@@ -287,23 +305,21 @@ function renderHud(scene) {
 }
 
 function openBay(index) {
-  if (!inspectBay(state, index)) return;
+  if (state.openBay || !inspectBay(state, index)) return;
   sfx('panel');
   feedback = '';
   repairLead = '';
   flashUntil = performance.now() + 350;
   changed();
-  $('repair-options').querySelector('button')?.focus({ preventScroll: true });
+  focusRepair('#repair-options button:enabled');
 }
 
-function doRepair(value) {
+function doRepair(value, control) {
   const part = partToRepair(state);
   if (!part) return;
   const index = state.module;
   const result = repairStep(state, value);
-  const count = part.steps.length;
-  const slot = part.kind === 'choice' ? (part.steps.indexOf(value) - (state.stage + index + 1) % count + count) % count : null;
-  bayReaction = { index, stage: state.stage, slot, action: result, until: performance.now() + 820 };
+  bayReaction = { index, stage: state.stage, control, action: result, until: performance.now() + 820 };
   repairLead = '';
   feedback = {
     wrong: part.kind === 'screw' ? '顺序错了，压板松开。按报告的顺序重新固定。' : '复测未通过，检查对应读数或插口标识。',
@@ -321,21 +337,30 @@ function doRepair(value) {
   changed();
   if (state.queue.length || state.phase === 'end') return;
   if (result === 'fixed') {
-    ($('repair-controls').hidden ? $('dial') : $('module-row').querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
+    if ($('repair-controls').hidden) $('dial').focus({ preventScroll: true });
+    else focusRepair('#module-row button:enabled');
   } else {
-    $('repair-options').querySelector('button:enabled')?.focus({ preventScroll: true });
+    focusRepair('#repair-options button:enabled');
   }
+}
+
+function chooseLead(lead) {
+  repairLead = lead;
+  feedback = '';
+  renderControls(true);
+  focusRepair('#repair-options [data-terminal="port"]:enabled');
 }
 
 function renderRepair() {
   renderBayControls({
     state, chapter: currentChapter(state), part: partToRepair(state), selected: repairLead,
     feedback, response: feedback ? bayReaction?.action ?? '' : '', onOpen: openBay, onRepair: doRepair,
-    onLead(lead) {
-      repairLead = lead;
-      feedback = '';
+    onLead: chooseLead, physical: modelRepair(), webglReady,
+    onSwitchInput() {
+      keyboardRepair = !keyboardRepair;
       renderControls(true);
-      $('repair-options').querySelector('[data-terminal="port"]:enabled')?.focus({ preventScroll: true });
+      if (modelRepair()) $('world').focus({ preventScroll: true });
+      else focusRepair(state.openBay ? '#repair-options button:enabled' : '#module-row button:enabled');
     },
   });
 }
@@ -391,7 +416,10 @@ function renderControls(force = false) {
   if (signature === lastDraw && !force) return;
   lastDraw = signature;
   $('repair-controls').hidden = state.phase !== 'repair';
-  if (state.phase !== 'repair') $('repair-report').hidden = true;
+  if (state.phase !== 'repair') {
+    $('repair-report').hidden = true;
+    $('bay-input-toggle')?.setAttribute('hidden', '');
+  }
   $('tune-controls').hidden = state.phase !== 'tune';
   const actions = $('task-actions');
   actions.replaceChildren();
@@ -402,7 +430,7 @@ function renderControls(force = false) {
     $('work-progress').value = state.phase === 'repair' ? state.module / chapter.repairs.length * 100 : 0;
   }
   if (state.phase === 'repair') {
-    setText($('control-copy'), state.openBay ? `${partToRepair(state).name} · 检修记录` : chapter.storm && state.module === 0 ? '磁暴互锁：主机卡在低频。先修滤波件。' : '打开亮起的检修仓，按报告操作。');
+    setText($('control-copy'), state.openBay ? `${partToRepair(state).name} · 检修记录` : modelRepair() ? `点击亮灯的 ${['POWER', 'RELAY', 'ARRAY'][state.module]} 模块，将它抽出检修。` : chapter.storm && state.module === 0 ? '磁暴互锁：主机卡在低频。先修滤波件。' : '打开亮起的检修仓，按报告操作。');
     renderRepair();
   } else if (state.phase === 'choice') {
     renderChoices(actions, chapter);
@@ -476,6 +504,19 @@ function actionFromWorld(action) {
   if (action === 'mentor') showHandoff();
   else if (action === 'tech' && state.stage > 0) showShop();
   else if (action.startsWith('repair')) openBay(Number(action.slice(-1)));
+  else if (state.phase === 'repair' && state.openBay) {
+    const control = currentLayout().find(item => item.id === action);
+    if (!control) return;
+    if (control.type === 'lead') {
+      if (!state.connected.includes(partToRepair(state).steps[control.wire])) chooseLead(control.value);
+    } else if (control.type === 'port') {
+      if (state.connected.includes(partToRepair(state).steps[control.wire])) return;
+      if (repairLead) doRepair(repairLead + ' → ' + control.value, action);
+      else { feedback = '先点导线，再点目标插口。'; renderControls(true); }
+    } else if (control.type !== 'bolt' || !partToRepair(state).steps.slice(0, state.repairStep).includes(control.value)) {
+      doRepair(control.value, action);
+    }
+  }
   else if (action === 'capture') takeSignal();
   else if (action === 'tune') turn(state.tuning + (state.tuning > .975 ? -.022 : .022));
 }
@@ -972,9 +1013,9 @@ try {
     getFrame: () => {
       const scene = currentScene(state);
       return {
-        machine: { ...machineView(state), flash: performance.now() < flashUntil,
+        machine: { ...machineView(state), repairLead, repairLayout: currentLayout(), flash: performance.now() < flashUntil,
           bayReaction: bayReaction?.stage === state.stage && performance.now() < bayReaction.until
-            ? { index: bayReaction.index, action: bayReaction.action, slot: bayReaction.slot, pulse: (bayReaction.until - performance.now()) / 820 }
+            ? { index: bayReaction.index, action: bayReaction.action, control: bayReaction.control, pulse: (bayReaction.until - performance.now()) / 820 }
             : null,
         },
         tutorial: state.phase === 'arrival' ? 0 : -1, camera, reduced: reduced(),
@@ -985,8 +1026,13 @@ try {
     },
     onAction: actionFromWorld,
     onTurn: delta => turn(state.tuning + delta * turnRate(state)),
-    onProjected: updateFrame, onReady: booted,
-    onError: recovered => { $('webgl-note').hidden = Boolean(recovered); },
+    onProjected: updateFrame, onReady: () => { webglReady = true; renderControls(true); booted(); },
+    onError: recovered => {
+      webglReady = Boolean(recovered);
+      $('webgl-note').hidden = webglReady;
+      $('marker').hidden = true;
+      renderControls(true);
+    },
   });
 } catch (error) {
   $('webgl-note').hidden = false;

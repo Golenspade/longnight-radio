@@ -2,8 +2,7 @@ import './bay-controls.css';
 import { bays } from './bay-cats.mjs';
 
 const $ = id => document.getElementById(id);
-const corners = ['左上', '右上', '左下', '右下'];
-const wireColors = ['#d89d58', '#83b5d2', '#b3cd86'];
+import { corners, wireColors } from './repair-layout.mjs';
 let boardObserver;
 
 function el(tag, name, copy) {
@@ -112,14 +111,83 @@ function patchBoard(options, connections, state, part, selected, onLead, onRepai
   draw();
 }
 
-export function renderBayControls({ state, chapter, part, selected, feedback, response, onOpen, onLead, onRepair }) {
+function fieldGuide(state, part, selected) {
+  const figure = el('div', 'bay-field-guide');
+  const diagram = el('canvas', 'bay-sketch');
+  diagram.width = 270; diagram.height = 148;
+  diagram.setAttribute('aria-hidden', 'true');
+  const c = diagram.getContext('2d');
+  c.lineCap = c.lineJoin = 'round';
+  c.lineWidth = 4; c.strokeStyle = '#28443c'; c.fillStyle = '#d7e3bc';
+  c.fillRect(0, 0, 270, 148);
+  function line(points, color = '#28443c', width = 4) {
+    c.strokeStyle = color; c.lineWidth = width; c.beginPath();
+    points.forEach(([x,y], i) => i ? c.lineTo(x,y) : c.moveTo(x,y)); c.stroke();
+  }
+  function circle(x, y, radius, fill) {
+    c.fillStyle = fill; c.beginPath(); c.arc(x, y, radius, 0, Math.PI * 2); c.fill();
+  }
+  let hint;
+  if (!state.openBay) {
+    c.fillStyle = '#829b80'; c.fillRect(20, 21, 144, 88);
+    c.fillStyle = '#243f37'; c.fillRect(34, 40, 112, 52);
+    c.fillStyle = '#adcaa1'; c.beginPath(); c.moveTo(47, 63); c.lineTo(123,63);
+    c.lineTo(176,98); c.lineTo(100,98); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#476656'; c.fillRect(98,98,81,26);
+    line([[180,70],[221,95],[204,95]], '#b0693e', 7);
+    line([[221,95],[215,79]], '#b0693e', 7);
+    hint = '点亮灯的 ' + bays[state.module].code + ' 把手，把整块组件抽到面前。';
+  } else if (part.kind === 'screw') {
+    c.fillStyle = '#6d8e78'; c.fillRect(29, 17, 209, 114);
+    for (const [i, [x,y]] of [[59,42],[209,42],[59,105],[209,105]].entries()) {
+      const current = i === (state.repairStep ? 3 : 0);
+      circle(x, y, current ? 19 : 14, current ? '#ffcc76' : '#d9e3bf');
+      line([[x-7,y],[x+7,y]], '#324a43', 4); line([[x,y-7],[x,y+7]], '#324a43', 4);
+    }
+    line([[84,49],[178,94],[165,94]], '#eaf0c8', 4);
+    line([[178,94],[173,82]], '#eaf0c8', 4);
+    hint = state.repairStep ? '现在点右下角螺丝，压紧对角。' : '点左上角十字螺丝，再点右下角。';
+  } else {
+    const pairs = part.steps.map(step => step.split(' → '));
+    const next = pairs.find((_,i) => !state.connected.includes(part.steps[i])) ?? pairs[0];
+    const active = selected ? pairs.find(pair => pair[0] === selected) : next;
+    for (const [i,pair] of pairs.entries()) {
+      const from = 44 + i * 58, to = 44 + (pairs.length - i - 1) * 58;
+      line([[47,from],[83,from],[162,to],[212,to]], pair === active ? '#b47b3c' : '#91a789', pair === active ? 7 : 3);
+      circle(46,from,13,'#415e50'); circle(213,to,13,'#415e50');
+      circle(46,from,6,'#f2e4b1'); circle(213,to,6,'#f2e4b1');
+    }
+    hint = selected ? `再点 ${active[1]} 插口，接好${active[0]}线。` : `先点「${active[0]}」导线，再点 ${active[1]} 插口。`;
+  }
+  const copy = el('div', 'bay-field-copy');
+  copy.append(el('small', '', '前辈的检修手记'), el('b', '', hint));
+  figure.append(diagram, copy);
+  return figure;
+}
+
+export function renderBayControls({ state, chapter, part, selected, feedback, response, onOpen, onLead, onRepair,
+  physical, webglReady, onSwitchInput }) {
   boardObserver?.disconnect();
   const controls = $('repair-controls');
   const report = $('repair-report');
-  $('module-row').replaceChildren(...chapter.repairs.map((entry, i) => bayTab(entry, i, state.module, onOpen)));
+  let toggle = $('bay-input-toggle');
+  if (!toggle) {
+    toggle = action('', onSwitchInput, false, 'bay-input-toggle');
+    toggle.id = 'bay-input-toggle';
+    $('view-button').before(toggle);
+  }
+  controls.dataset.physical = String(physical);
+  toggle.textContent = physical ? '键盘操作' : '模型操作';
+  toggle.hidden = !webglReady;
+  const row = $('module-row');
+  row.hidden = physical;
+  if (!physical) row.replaceChildren(...chapter.repairs.map((entry, i) => bayTab(entry, i, state.module, onOpen)));
   controls.dataset.inspecting = String(state.openBay);
-  $('repair-button').hidden = state.openBay;
+  $('repair-button').hidden = physical || state.openBay;
   report.hidden = !state.openBay;
+  controls.querySelector('.bay-field-guide')?.remove();
+  if (state.stage === 0 && physical && part) controls.prepend(fieldGuide(state, part, selected));
+  $('repair-options').hidden = physical;
   if (!state.openBay || !part) return;
   const options = $('repair-options');
   const connections = $('repair-connections');
@@ -129,6 +197,10 @@ export function renderBayControls({ state, chapter, part, selected, feedback, re
   $('repair-feedback').textContent = feedback;
   options.dataset.kind = part.kind;
   connections.hidden = part.kind === 'choice';
+  if (physical) {
+    connections.hidden = true;
+    return;
+  }
   if (part.kind === 'wire') {
     patchBoard(options, connections, state, part, selected, onLead, onRepair);
   } else if (part.kind === 'screw') {
