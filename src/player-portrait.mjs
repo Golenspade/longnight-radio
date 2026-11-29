@@ -18,8 +18,8 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
   const observer = createObserverOrb();
   scene.add(observer.group);
   const camera = new THREE.OrthographicCamera(-1, 1, .80, -.80, .1, 10);
-  camera.position.set(0, .080, 3.0);
-  camera.lookAt(0, .080, 0);
+  camera.position.set(0, .012, 3.0);
+  camera.lookAt(0, .012, 0);
 
   const frameSize = canvas.parentElement;
   const target = new THREE.Vector2();
@@ -66,7 +66,7 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
       const width = frameSize.clientWidth;
       const height = frameSize.clientHeight;
       if (!width || !height) return;
-      camera.top = Math.max(.73, .66 * height / width);
+      camera.top = Math.max(.65, .66 * height / width);
       camera.bottom = -camera.top;
       camera.right = camera.top * width / height;
       camera.left = -camera.right;

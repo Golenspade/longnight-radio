@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCosmicOrb, createObserverOrb } from './cat.mjs';
+import { createCosmicOrb } from './cat.mjs';
 
 const orbGeometry = new THREE.SphereGeometry(1, 24, 18);
 const frameUnit = new THREE.BoxGeometry(1, 1, 1);
@@ -180,9 +180,8 @@ function makeMentor(parent) {
   const lapel = material(0x435c7c, .42);
   const stitch = material(0x536a83);
   const shirt = material(0xe8eeed);
-  const tie = material(0x293644, .4);
+  const tie = material(0x28318a, .4);
   const accent = material(0xe2c37c, .48, .48);
-  const gloves = material(0x26303a, .78);
 
   for (const side of [-1, 1]) {
     const pant = band(figure, dark, side * .192, .475, 0, .148, .116, .91, .79);
@@ -217,7 +216,7 @@ function makeMentor(parent) {
     ellipsoid(arm, navy, 0, -.168, 0, .146, .311, .138);
     band(arm, navy, 0, -.404, .005, .119, .089, .29, .95);
     band(arm, shirt, 0, -.542, .005, .086, .081, .05);
-    ellipsoid(arm, gloves, .006, -.606, .032, .077, .090, .066);
+    ellipsoid(arm, material(0xd7e7cf), .006, -.606, .032, .077, .090, .066);
     ellipsoid(arm, accent, side * -.046, -.471, .091, .014, .014, .011);
     return arm;
   });
@@ -229,7 +228,7 @@ function makeMentor(parent) {
   box(slate, accent, 0, .132, .031, .078, .031, .016);
 
   const head = group(figure, 0, 2.384, 0);
-  const orb = createCosmicOrb('green', { orbital: false, animatedEyes: true });
+  const orb = createCosmicOrb('green', { orbital: false });
   orb.group.scale.setScalar(.936);
   head.add(orb.group);
   const neckGlint = pendant(head, accent, 0, -.477, .158, .049);
@@ -245,7 +244,6 @@ function makeMentor(parent) {
     head.rotation.x = pose === 'sigh' ? .091 : 0;
     head.position.y = 2.384 + .014 * Math.sin(time * 1.86);
     orb.actor.scale.y = 1 + (active ? .029 * Math.sin(time * 4.3) : .01 * Math.sin(time * 1.8));
-    orb.lookAt(pose === 'note' ? .32 : 0, pose === 'note' ? -.38 : 0, pose === 'sigh' ? .62 : 1);
     const offer = pose === 'note' || pose === 'pleased';
     arms[0].rotation.set(pose === 'tie' ? -.91 : -.051, 0, pose === 'tie' ? .39 : -.15);
     arms[1].rotation.set(offer ? -1.15 : pose === 'shock' ? -.35 : -.069, 0, offer ? -.24 : .18);
@@ -274,7 +272,7 @@ function makeTech(parent) {
   root.name = '蓝色技术猫 · 工程师兼店主';
   shadow(root, 1.6);
   const body = group(root, 0, 1.57, .036);
-  const tech = createCosmicOrb('blue', { goggles: true, orbital: true, animatedEyes: true });
+  const tech = createCosmicOrb('blue', { goggles: true, orbital: true });
   tech.group.scale.setScalar(1.05);
   body.add(tech.group);
   const brass = material(0xdbb06c, .43, .40);
@@ -305,7 +303,6 @@ function makeTech(parent) {
     body.position.y = 1.57 + (eager ? .1 : 0) + .063 * Math.sin(time * 1.96);
     body.rotation.z = .05 * Math.sin(time * 1.4) + (eager ? -.172 : repairing ? .104 : -.049);
     tech.actor.scale.y = 1 + .034 * Math.sin(time * (active ? 4.2 : 1.91));
-    tech.lookAt(repairing ? .66 : .10, repairing ? -.44 : 0, eager ? .78 : 1);
     tool.rotation.z = repairing ? -.94 + .31 * Math.sin(time * 2.3) : -.24;
     tool.position.set(.46, repairing ? -.140 : -.047, .235);
     tech.spark.position.x = .634 * Math.cos(time * .82);
@@ -500,7 +497,7 @@ function makeRookie(parent) {
   const root = group(parent);
   root.name = '一般路过宇宙猫 · 值班观测员';
   shadow(root, 1.32);
-  const orb = createObserverOrb();
+  const orb = createCosmicOrb('green');
   orb.group.position.y = .95;
   root.add(orb.group);
   const flattened = makePaperCat(root, material(0xc5bb7a), true, true);
@@ -512,7 +509,6 @@ function makeRookie(parent) {
     orb.actor.scale.y = (pose === 'thirst' ? .88 : pose === 'woozy' ? .95 : 1) + .022 * Math.sin(time * 2.3);
     orb.group.position.y = .95 + .046 * Math.sin(time * 2.25);
     orb.group.rotation.z = pose === 'woozy' ? .23 + .05 * Math.sin(time * 1.96) : .07;
-    orb.lookAt(.10 * Math.sin(time * 1.3), pose === 'listen' ? .35 : 0, pose === 'dry' ? .52 : 1);
   }
   return { root, animate };
 }
