@@ -15,6 +15,10 @@ export function radioBand(frequency, clips) {
   if (clip) return { type: 'clip', clip };
   return { type: frequency >= 880 && frequency <= 990 ? 'music' : 'static' };
 }
+export function songFallback(src) {
+  const prefix = 'https://media.vr287.com/media-store/audio/';
+  return src.startsWith(prefix) ? `https://vr287.com/media-store/audio/${src.slice(prefix.length)}` : null;
+}
 export function radioLevel(volume, { muted, stream, tense, type }) {
   if (muted) return 0;
   return (bound(volume) / 100) * (tense ? .24 : 1) * (stream ? (type === 'music' ? .24 : .55) : 1);
@@ -58,6 +62,9 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
   let playingItem = null;
   let blocked = false;
   let reportedGeneration = -1;
+  let mediaAttempt = 0;
+  let startupTimer;
+  let fallbackUsed = false;
   let updatedBy = 0;
   let stationTimer;
   let staticTimer;
@@ -118,6 +125,9 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
   function stopRadioSound() {
     clearTimeout(stationTimer);
     clearTimeout(staticTimer);
+    clearTimeout(startupTimer);
+    mediaAttempt += 1;
+    fallbackUsed = false;
     updatedBy += 1;
     audio.pause();
     playingItem = null;
@@ -179,15 +189,39 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
     const value = typeof item.src === 'string' ? item.src : '';
     return /^https:\/\//.test(value) ? value : value ? new URL(value, new URL(assetBase, location.href)).href : '';
   }
-  function playItem(item, generation = updatedBy) {
+  function useFallback() {
+    if (!powered || mode.type !== 'music' || fallbackUsed || !playingItem) return false;
+    const alternate = songFallback(playingItem.src);
+    if (!alternate) return false;
+    fallbackUsed = true;
+    const playhead = audio.currentTime;
+    const attempt = mediaAttempt + 1;
+    if (playhead > .2) audio.addEventListener('loadedmetadata', () => {
+      if (attempt === mediaAttempt && Number.isFinite(audio.duration)) {
+        audio.currentTime = Math.min(playhead, Math.max(0, audio.duration - .2));
+      }
+    }, { once: true });
+    playItem(playingItem, updatedBy, alternate);
+    return true;
+  }
+  function cannotPlay() {
+    clearTimeout(startupTimer);
+    if (useFallback()) return;
+    blocked = true;
+    message = '音频暂未接通。可切换曲目，或从出处收听。';
+    showReadout();
+  }
+  function playItem(item, generation = updatedBy, alternate = null) {
     if (!powered || generation !== updatedBy || !item) return;
-    const url = mediaSource(item);
+    const url = alternate ?? mediaSource(item);
     if (!url) {
       blocked = true;
       message = '此频道暂未接入音频。';
       showReadout();
       return;
     }
+    const attempt = ++mediaAttempt;
+    clearTimeout(startupTimer);
     playingItem = item;
     blocked = false;
     title = item.title;
@@ -196,11 +230,14 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
     audio.src = url;
     applyVolume();
     showReadout();
+    if (mode.type === 'music' && songFallback(item.src) && !alternate) {
+      startupTimer = setTimeout(() => {
+        if (attempt === mediaAttempt && audio.currentTime === 0) useFallback();
+      }, 4500);
+    }
     audio.play().catch(error => {
-      if (error.name === 'AbortError' || generation !== updatedBy || !powered) return;
-      blocked = true;
-      message = '浏览器未能播放。可切换歌曲，或点出处收听。';
-      showReadout();
+      if (error.name === 'AbortError' || generation !== updatedBy || attempt !== mediaAttempt || !powered) return;
+      cannotPlay();
     });
   }
   function scheduleStatic() {
@@ -301,6 +338,7 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
   });
   dial.addEventListener('change', () => goFrequency(Number(dial.value)));
   audio.addEventListener('playing', () => {
+    clearTimeout(startupTimer);
     if (!powered || mode.type !== 'clip' || playingItem?.id !== mode.clip.id || reportedGeneration === updatedBy) return;
     reportedGeneration = updatedBy;
     if (mode.clip.frequency === '287') message = '接收提示：前辈的归档笔记藏着另一段频率。';
@@ -317,10 +355,7 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
     }
   });
   audio.addEventListener('error', () => {
-    if (!powered || !playingItem) return;
-    blocked = true;
-    message = '这段音频暂不可用。出处仍可查看。';
-    showReadout();
+    if (powered && playingItem) cannotPlay();
   });
   input.value = formatFrequency(preferences.frequency);
   showReadout();

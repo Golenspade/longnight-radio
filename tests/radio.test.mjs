@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { newShift, rememberRadioClip, restoreShift } from '../src/campaign.mjs';
-import { nextTrack, radioBand, radioLevel, readFrequency } from '../src/radio.mjs';
+import { nextTrack, radioBand, radioLevel, readFrequency, songFallback } from '../src/radio.mjs';
 
 const clips = [
   { id: 'debut', frequency: '287' },
@@ -38,4 +38,11 @@ test('a real clip receipt is saved once and optional San recovery cannot repeat'
   assert.equal(rememberRadioClip(restored, clips[1]), false);
   assert.equal(restored.san, 37);
   assert.deepEqual(restored.heardRadio, ['quiet']);
+});
+
+test('only VR287 catalogue audio can fall back to the main website with its path intact', () => {
+  assert.equal(songFallback('https://media.vr287.com/media-store/audio/official/key.m4a'),
+    'https://vr287.com/media-store/audio/official/key.m4a');
+  assert.equal(songFallback('https://media.vr287.com/assets/alternate.mp3'), null);
+  assert.equal(songFallback('assets/radio/clip.mp3'), null);
 });
