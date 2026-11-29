@@ -17,7 +17,7 @@ export function createServiceUI(node) {
     return section;
   }
 
-  function card({ title, detail, meta, flavor, action, state, key }) {
+  function card({ title, detail, meta, flavor, action, state, key, visual }) {
     const row = node('li', 'campaign-row service-card');
     if (state) row.dataset.state = state;
     if (key) {
@@ -31,6 +31,10 @@ export function createServiceUI(node) {
     copy.append(heading);
     if (detail) copy.append(node('span', 'service-effect', detail));
     if (flavor) copy.append(node('p', 'service-flavor', flavor));
+    if (visual) {
+      row.classList.add('service-card-visual');
+      row.append(visual);
+    }
     row.append(copy);
     if (action) row.append(action);
     return row;

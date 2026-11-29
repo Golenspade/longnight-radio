@@ -1,7 +1,11 @@
 import './style.css';
 import './campaign.css';
 import './service-ui.css';
+import './inventory-visuals.css';
 import { createServiceUI } from './service-ui.mjs';
+import { createItemViewer } from './item-viewer.mjs';
+import { drawReception, signalBadge } from './signal-art.mjs';
+import { createSignalPlayer } from './signal-player.mjs';
 import { renderBayControls } from './bay-controls.mjs';
 import { repairLayout } from './repair-layout.mjs';
 import { createSideRadio } from './radio.mjs';
@@ -78,6 +82,7 @@ let stageTimer;
 let noticeTimer;
 let modalTrigger = null;
 let modalKind = '';
+let releaseRecording;
 let lastWrite = performance.now();
 let lastTick = performance.now();
 let lastDraw = '';
@@ -104,7 +109,7 @@ const radio = createSideRadio({
     }
     if (!rememberRadioClip(state, clip)) return;
     const aside = clip.frequency === '287' ? '前辈说，这台电台又串到有趣的频道了。' : clip.bonus && state.phase !== 'end' ? 'San +5' : '';
-    notice(`捕获珍贵切片 · ${clip.title}${aside ? ` · ${aside}` : ''}`);
+    notice(`捕获珍贵切片 · ${clip.title}${aside ? ` · ${aside}` : ''}`, signalBadge('recording'));
     changed();
   },
 });
@@ -116,7 +121,8 @@ const node = (tag, className, text) => {
   return item;
 };
 const serviceUI = createServiceUI(node);
-const serviceKinds = new Set(['shop', 'bag', 'handoff', 'archive', 'record', 'radio-gallery', 'legacy', 'endings', 'ending', 'gallery']);
+const itemView = createItemViewer(import.meta.env.BASE_URL, reduced);
+const serviceKinds = new Set(['shop', 'bag', 'handoff', 'archive', 'record', 'radio-gallery', 'legacy', 'endings', 'ending', 'gallery', 'recovery']);
 
 function button(copy, onClick, style = 'subtle', disabled = false) {
   const item = node('button', style, copy);
@@ -126,9 +132,11 @@ function button(copy, onClick, style = 'subtle', disabled = false) {
   return item;
 }
 
-function notice(copy) {
+function notice(copy, visual) {
   clearTimeout(noticeTimer);
-  $('notice').replaceChildren(node('div', 'notice-line', copy));
+  const line = node('div', 'notice-line', copy);
+  if (visual) line.prepend(visual);
+  $('notice').replaceChildren(line);
   noticeTimer = setTimeout(() => $('notice').replaceChildren(), 3000);
 }
 
@@ -372,7 +380,9 @@ function renderTuning() {
   const position = Math.round(state.tuning * 1000);
   if (Number(dial.value) !== position) dial.value = position;
   const chapter = currentChapter(state);
-  const display = chapter.frequency + (machineView(state).tuning - chapter.carriers[0].position) * .22;
+  const view = machineView(state);
+  const display = chapter.frequency + (view.tuning - chapter.carriers[0].position) * .22;
+  drawReception($('reception-scope'), read.peaks, view.tuning, read.status, Boolean(state.lock));
   setText($('dial-reading'), `${display.toFixed(3)} MHz`);
   setText($('signal-label'), `${statusLabels[read.status]} · ${Math.round(read.strength * 100)}%`);
   setText($('capture-button'), state.lock ? '取消锁定' : '捕获信号');
@@ -383,7 +393,7 @@ function renderTuning() {
   setText($('control-copy'), state.lock ? '跟住窄峰，直到这次录音完成。'
     : state.recovery ? '对准这段回放中的窄峰。录好后回到原波段。'
       : '调谐对准窄峰后按捕获，保持锁定。宽峰是干扰。');
-  $('work-progress').value = machineView(state).progress * 100;
+  $('work-progress').value = view.progress * 100;
 }
 
 function renderChoices(actions, chapter) {
@@ -467,10 +477,18 @@ function renderInbox() {
   $('inbox-list').replaceChildren(...(count ? ids.map(key => {
     const item = node('li');
     const control = button('', () => showRecord(key), 'inbox-record');
-    control.append(node('small', '', state.submitted.includes(key) ? '已验收' : '待交接'), node('b', '', recordByKey(key).title));
+    const copy = node('span', 'inbox-record-copy');
+    copy.append(node('small', '', state.submitted.includes(key) ? '已验收' : '待交接'), node('b', '', recordByKey(key).title));
+    control.append(signalBadge('sheet', recordByKey(key)), copy);
     item.append(control);
     return item;
-  }) : [node('li', 'inbox-empty', '接收盘暂无底片')]));
+  }) : [emptyReceiver()]));
+}
+
+function emptyReceiver() {
+  const empty = node('li', 'inbox-empty', '接收盘暂无底片');
+  empty.prepend(signalBadge('receive'));
+  return empty;
 }
 
 function render() {
@@ -548,6 +566,8 @@ function choose(choice) {
 }
 
 function makeDialog(kicker, title, build, kind) {
+  releaseRecording?.();
+  releaseRecording = null;
   const dialog = $('modal');
   const fresh = !dialog.open;
   const sameView = !fresh && modalKind === kind;
@@ -570,6 +590,7 @@ function makeDialog(kicker, title, build, kind) {
   dialog.toggleAttribute('data-service', service);
   $('modal-content').replaceChildren(fragment);
   if (fresh) dialog.showModal();
+  itemView.mount(content);
   dialog.scrollTop = scroll;
   const selected = activeKey ? content.querySelector(`[data-service-key="${CSS.escape(activeKey)}"]`) : null;
   (selected?.querySelector('button:not(:disabled)') ?? selected ?? $('modal-title')).focus({ preventScroll: true });
@@ -580,6 +601,9 @@ function closeModal() {
   if ($('modal').open) $('modal').close();
 }
 $('modal').addEventListener('close', () => {
+  releaseRecording?.();
+  releaseRecording = null;
+  itemView.mount();
   modalKind = '';
   lastTick = performance.now();
   const scene = currentScene(state);
@@ -621,7 +645,8 @@ function showHandoff() {
     body.append(serviceUI.summary(tally));
     if (!pending.length) body.append(node('p', 'service-empty', '前辈把空验收袋推回来。录好新的底片再找他。'));
     else body.append(serviceUI.shelf('待验收', pending.map(key => serviceUI.card({ key, title: recordByKey(key).title,
-      detail: state.records[key] === 'perfect' ? '精准录制' : '稳定录制', action: button('交这一条', () => handoff([key])) }))));
+      visual: signalBadge('recording', recordByKey(key)), detail: state.records[key] === 'perfect' ? '精准录制' : '稳定录制',
+      action: button('交这一条', () => handoff([key])) }))));
     body.append(serviceUI.actions(button('交全部底片', () => handoff(pending), 'primary', !pending.length)));
   }, 'handoff');
 }
@@ -670,7 +695,8 @@ function shopCard(item) {
   const action = button(copy, () => buyItem(item.id), 'subtle', owned || locked || unavailable);
   if (!action.disabled) action.setAttribute('aria-label', `购买${item.name}`);
   return serviceUI.card({ key: item.id, title: item.name, meta: `${item.price} 星币`, detail: item.effect,
-    flavor: item.flavor, action, state: owned ? 'owned' : locked ? 'locked' : unavailable ? 'insufficient' : 'available' });
+    flavor: item.flavor, visual: itemView.preview(item.id), action,
+    state: owned ? 'owned' : locked ? 'locked' : unavailable ? 'insufficient' : 'available' });
 }
 
 function buyItem(id) {
@@ -692,19 +718,21 @@ function showBag() {
       }, 'subtle', state.phase === 'end');
       action.setAttribute('aria-label', `使用${item.name}`);
       return serviceUI.card({ key: item.id, title: item.name, meta: `× ${state.stock[item.id]}`,
-        detail: item.effect, flavor: item.flavor, action, state: 'available' });
+        detail: item.effect, flavor: item.flavor, visual: itemView.preview(item.id), action, state: 'available' });
     })));
     else body.append(node('p', 'service-empty', '随身补给用完了。'));
     body.append(serviceUI.shelf('神秘数字纸条', numberNotes.map(note => {
       const found = state.clues.includes(note.id);
-      return serviceUI.card({ title: note.source, detail: found ? `${note.code} · ${note.clue}` : '尚未录到', state: found ? 'owned' : 'locked' });
+      return serviceUI.card({ key: note.id, title: note.source, visual: itemView.preview(note.id, !found),
+        detail: found ? `${note.code} · ${note.clue}` : '尚未录到', state: found ? 'owned' : 'locked' });
     })));
     if (state.notebook) {
       body.append(serviceUI.shelf('调频笔记', [serviceUI.card({ title: '奇异信号特征图谱',
+        visual: itemView.preview('notes'),
         detail: '低底噪间有两段错拍。第八关见到漂动的窄峰时，用解码器保住原始触发点与尾段。纸角 0417。' })]));
     }
     if (state.owned.length) body.append(serviceUI.shelf('已安装改装', gear.filter(item => has(state, item.id))
-      .map(item => serviceUI.card({ title: item.name, detail: item.effect, state: 'owned' }))));
+      .map(item => serviceUI.card({ key: item.id, title: item.name, detail: item.effect, visual: itemView.preview(item.id), state: 'owned' }))));
   }, 'bag');
 }
 
@@ -712,10 +740,13 @@ function showRecovery() {
   makeDialog('CH 08 / 原频回听', '查漏补录', body => {
     const missing = numberNotes.filter(note => !state.clues.includes(note.id));
     if (!missing.length) addText(body, '四张纸条已收齐。');
-    else addList(body, '尚未收集', missing.map(note => itemRow(note.source, note.clue, button('切回该频段', () => {
-      if (!beginRecovery(state, note.id)) return;
-      closeModal();
-      changed();
+    else body.append(serviceUI.shelf('尚未收集', missing.map(note => serviceUI.card({
+      title: note.source, detail: note.clue, visual: itemView.preview(note.id, true),
+      action: button('切回该频段', () => {
+        if (!beginRecovery(state, note.id)) return;
+        closeModal();
+        changed();
+      }),
     }))));
   }, 'recovery');
 }
@@ -763,12 +794,21 @@ function showRecord(key, returnToArchive = showArchive) {
   const record = recordByKey(key);
   if (!record) return;
   makeDialog(`CH ${digits(record.stage + 1)} / 接收底片`, record.title, body => {
+    const chapter = chapters[record.stage];
+    const info = node('section', 'signal-info');
+    const infoCopy = node('div');
+    infoCopy.append(node('h3', '', '信号信息'), node('p', '', chapter.zone));
+    if (Number.isFinite(record.position)) {
+      const frequency = chapter.frequency + (record.position - chapter.carriers[0].position) * .22;
+      infoCopy.append(node('p', 'signal-frequency', `${frequency.toFixed(3)} MHz`));
+    }
+    info.append(signalBadge('sheet', record), infoCopy);
     const transcript = node('blockquote', 'service-transcript', record.text);
-    body.append(transcript);
+    body.append(info, transcript);
     if (record.clue) body.append(node('p', 'service-empty', '这段里的数字已夹进随身纸条。'));
-    body.append(serviceUI.actions(
-      button('试听电波', async () => { if (await enableAudio()) playSignal(record.san ? 'mystery' : 'observation', key); }, 'primary'),
-      button('返回档案', returnToArchive)));
+    const player = createSignalPlayer(record, node, button);
+    releaseRecording = player.dispose;
+    body.append(player.section, serviceUI.actions(button('返回档案', returnToArchive)));
   }, 'record');
 }
 function showArchive(bookmark) {
@@ -792,7 +832,7 @@ function showArchive(bookmark) {
       const list = node('ul', 'service-list');
       list.append(...records.map(record => {
         const submitted = accepted.has(record.key);
-        return serviceUI.card({ key: record.key, title: record.title, detail: submitted ? '本班已验收' : '已收录',
+        return serviceUI.card({ key: record.key, title: record.title, detail: submitted ? '本班已验收' : '已收录', visual: signalBadge('sheet', record),
           state: submitted ? 'owned' : 'available', action: button('查看底片', () => {
             const openChapters = Array.from(body.querySelectorAll('details[open]'), entry => entry.dataset.chapter);
             const scroll = $('modal').scrollTop;
@@ -819,7 +859,8 @@ function showRadioClips() {
       link.href = clip.source;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      return serviceUI.card({ title: clip.title, meta: `FM ${(Number(clip.frequency) / 10).toFixed(1)}`, detail: clip.description, action: link });
+      return serviceUI.card({ title: clip.title, visual: signalBadge('recording'),
+        meta: `FM ${(Number(clip.frequency) / 10).toFixed(1)}`, detail: clip.description, action: link });
     })));
     body.append(serviceUI.actions(button('打开副电台', () => { closeModal(); radio.show(true); }, 'primary'), button('返回档案', showArchive)));
   }, 'radio-gallery');
@@ -836,7 +877,9 @@ function showLegacy() {
     addText(body, `共保留 ${known.size} 条旧底片。`);
     for (const chapter of oldChapters) {
       const records = chapter.records.filter(record => known.has(record.id));
-      if (records.length) body.append(serviceUI.shelf(chapter.name, records.map(record => serviceUI.card({ title: record.title, detail: record.text }))));
+      if (records.length) body.append(serviceUI.shelf(chapter.name, records.map(record => serviceUI.card({
+        title: record.title, detail: record.text, visual: signalBadge('sheet'),
+      }))));
     }
     body.append(serviceUI.actions(button('返回本班档案', showArchive)));
   }, 'legacy');
@@ -942,7 +985,7 @@ function tick() {
   if (total > lastRecordTotal) {
     flashUntil = now + 400;
     const record = recordByKey(Object.keys(state.records).at(-1));
-    notice(`底片已录 · ${record.title}`);
+    notice(`底片已录 · ${record.title}`, signalBadge('recording', record));
     if (state.options.sound) playSignal(record.san ? 'mystery' : 'observation', record.key);
     save();
   }

@@ -66,7 +66,7 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
       const width = frameSize.clientWidth;
       const height = frameSize.clientHeight;
       if (!width || !height) return;
-      camera.top = Math.max(.65, .66 * height / width);
+      camera.top = Math.max(.56, .59 * height / width);
       camera.bottom = -camera.top;
       camera.right = camera.top * width / height;
       camera.left = -camera.right;

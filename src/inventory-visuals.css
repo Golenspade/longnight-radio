@@ -1,0 +1,156 @@
+.service-card-visual {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.item-preview {
+  position: relative;
+  display: block;
+  width: 80px;
+  height: 80px;
+  border: 1px solid #93a093;
+  background:
+    radial-gradient(ellipse at 48% 38%, #f4f3de, transparent 64%),
+    repeating-linear-gradient(0deg, #425f5520 0 1px, transparent 1px 8px),
+    #d6e2d5;
+}
+
+.item-preview::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border: 1px dashed #8294879c;
+  pointer-events: none;
+}
+
+.item-preview :is(img, canvas) {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.item-preview canvas { visibility: hidden; }
+.item-preview[data-render='webgl'] canvas { visibility: visible; }
+.item-preview[data-render='webgl'] img { visibility: hidden; }
+
+.signal-badge {
+  display: block;
+  flex: none;
+  width: 50px;
+  height: auto;
+}
+.inbox-record:has(.signal-badge) {
+  grid-template-columns: 33px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px;
+}
+.signal-inbox .signal-badge { width: 33px; }
+.inbox-record-copy { display: grid; gap: 2px; min-width: 0; }
+.inbox-empty:has(.signal-badge), .notice-line:has(.signal-badge) { display: flex; align-items: center; gap: 7px; }
+.notice-line .signal-badge { width: 35px; }
+
+.reception-scope {
+  width: clamp(52px, 11vw, 108px);
+  aspect-ratio: 45 / 19;
+  padding: 2px;
+  flex: 0 1 auto;
+  border: 1px solid #667867;
+  background: #253e32;
+}
+.reception-scope[data-signal-status='recording'] { border-color: #af854e; }
+.tune-controls .dial { min-inline-size: 60px; }
+
+.signal-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block: 10px;
+  border: 1px solid #9eaeba;
+  background: linear-gradient(105deg, #e1ece7, #f6f6ed);
+  padding: 8px 12px;
+}
+.signal-info .signal-badge { width: 71px; }
+.signal-info h3 { color: #253e36; font-size: 13px; }
+.signal-info p { font-size: 12px; color: #385347; }
+.signal-info .signal-frequency { font: 750 15px var(--mono, monospace); font-variant-numeric: tabular-nums; }
+.signal-player {
+  margin-block: 15px;
+  padding: 10px;
+  border: 1px solid #526e61;
+  background: #deeadb;
+  box-shadow: 0 2px 0 #44625328;
+}
+.signal-transport { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.signal-transport-title { display: grid; gap: 3px; }
+.signal-transport .signal-badge { width: 56px; }
+.signal-audio-time { font: 750 11px var(--mono, monospace); font-variant-numeric: tabular-nums; }
+.signal-waveform {
+  display: block;
+  width: 100%;
+  margin-block-start: 6px;
+  height: clamp(52px, 10vw, 88px);
+  border: 2px solid #4b695c;
+}
+
+.player .player-bar {
+  border-bottom: 1px solid #667c63;
+  background: linear-gradient(100deg, #2b3a32, #384538);
+}
+.player .player-body {
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  background: #202c25;
+}
+.player .portrait {
+  width: 125px;
+  height: 105px;
+  border: 0;
+  border-right: 1px solid #7c9276;
+  background: radial-gradient(ellipse at 48% 38%, #dce7a5, #859d7b 76%);
+}
+.player .portrait::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border: 1px solid #ecf5c88f;
+}
+.player .player-data {
+  align-content: center;
+  min-width: 150px;
+  gap: 4px;
+  padding: 5px 9px;
+  color: #f0f5dd;
+}
+.player .player-name { letter-spacing: .07em; }
+.player .player-status { color: #c3d7af; }
+.player .resource meter::-webkit-meter-bar { border-color: #708e75; background: #405044; }
+.player #water-meter::-webkit-meter-optimum-value { background: #89d6d7; }
+.player #san-meter::-webkit-meter-optimum-value { background: #c9db8c; }
+.player #stability-meter::-webkit-meter-optimum-value { background: #d8b984; }
+
+@media (691px <= width <= 1240px) {
+  #game .controls, #game .campaign-dialogue {
+    left: auto;
+    right: calc(var(--gutter) + 12px);
+    transform: none;
+  }
+}
+
+@media (max-width: 690px) {
+  .player { bottom: max(13px, calc(env(safe-area-inset-bottom) + 8px)); }
+  .player .player-bar { display: none; }
+  .player .portrait { width: 66px; height: 60px; }
+  .player .player-data { min-width: 114px; gap: 1px; padding: 3px 6px; line-height: 1.05; }
+  .player .player-name { letter-spacing: .015em; }
+  .player .portrait::after { inset: 3px; }
+}
+
+@media (max-width: 490px) {
+  .item-preview { width: 62px; height: 62px; }
+  .service-card-visual .signal-badge { width: 36px; }
+  .signal-player { padding: 7px; }
+  .signal-transport { gap: 5px; }
+  .signal-transport .signal-badge { width: 43px; }
+}

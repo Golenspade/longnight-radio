@@ -68,13 +68,23 @@ function eventSeed(eventId) {
 
 export function playSignal(kind, eventId) {
   if (context?.state !== 'running' || !master) return false;
-
   stopSignal();
+  voice = signalVoice(context, master, kind, eventId, gain => {
+    if (voice?.gain === gain) voice = null;
+  });
+  return true;
+}
+
+function signalDuration(pattern) {
+  return pattern.step * pattern.scale.length + .22;
+}
+
+function signalVoice(context, destination, kind, eventId, onEnded) {
   const pattern = notes[kind] ?? notes.observation;
   const seed = eventSeed(eventId);
   const random = seededRandom(seed * 7333);
   const now = context.currentTime;
-  const span = pattern.step * pattern.scale.length + 0.22;
+  const span = signalDuration(pattern);
   const base = (kind === 'fault' ? 290 : 425) + seed % 169;
   const gain = context.createGain();
   const sources = [];
@@ -83,8 +93,7 @@ export function playSignal(kind, eventId) {
   gain.gain.exponentialRampToValueAtTime(0.24, now + 0.035);
   gain.gain.setValueAtTime(0.24, now + span * 0.62);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + span);
-  gain.connect(master);
-  voice = { gain, sources };
+  gain.connect(destination);
 
   for (const [index, ratio] of pattern.scale.entries()) {
     const offset = now + 0.025 + pattern.step * index;
@@ -131,11 +140,55 @@ export function playSignal(kind, eventId) {
     band.disconnect();
     volume.disconnect();
     gain.disconnect();
-    if (voice?.gain === gain) voice = null;
+    onEnded?.(gain);
   };
   noise.start(now);
   sources.push([noise, now + span]);
-  return true;
+  return { gain, sources };
+}
+
+const recordings = new Map();
+
+export function loadSignalRecording(kind, eventId) {
+  const key = `${kind}:${eventId}`;
+  if (!recordings.has(key)) {
+    const OfflineContext = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OfflineContext) return Promise.resolve(null);
+    const sampleRate = 44100;
+    const pattern = notes[kind] ?? notes.observation;
+    const task = Promise.resolve().then(() => {
+      const offline = new OfflineContext(1, Math.ceil(signalDuration(pattern) * sampleRate), sampleRate);
+      signalVoice(offline, offline.destination, kind, eventId);
+      return offline.startRendering();
+    }).catch(() => {
+      recordings.delete(key);
+      return null;
+    });
+    recordings.set(key, task);
+  }
+  return recordings.get(key);
+}
+
+export function playSignalRecording(buffer, onEnded) {
+  if (context?.state !== 'running' || !master) return null;
+  stopSignal();
+  const source = context.createBufferSource();
+  const gain = context.createGain();
+  const started = context.currentTime;
+  source.buffer = buffer;
+  source.connect(gain).connect(master);
+  voice = { gain, sources: [[source, started + buffer.duration]] };
+  source.onended = () => {
+    source.disconnect();
+    gain.disconnect();
+    if (voice?.gain === gain) voice = null;
+    onEnded();
+  };
+  source.start();
+  return {
+    progress: () => Math.min(1, (context.currentTime - started) / buffer.duration),
+    stop: () => { if (voice?.gain === gain) stopSignal(); },
+  };
 }
 
 const strike = (at, span, from, to = from, type = 'sine') => ({ at, span, from, to, type });
