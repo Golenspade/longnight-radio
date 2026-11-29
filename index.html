@@ -7,8 +7,8 @@
   <meta name="description" content="接下西装宇宙猫折影的委托，修好 3D 接收机，在十个频段中寻找远方的信号。">
   <title>长夜频率 · LONG NIGHT RADIO</title>
   <link rel="icon" href="./assets/rx.svg" type="image/svg+xml">
-  <script type="module" crossorigin src="./assets/index-CUO7t4Eu.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Wi_wJ2O2.css">
+  <script type="module" crossorigin src="./assets/index-BW_MqDVC.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-nni1qlm3.css">
 </head>
 <body>
   <a href="#console" class="skip">跳到操作台</a>
@@ -64,10 +64,15 @@
         <div class="control-copy" id="control-copy"></div>
         <div id="repair-controls" class="repair-controls">
           <div id="module-row" class="module-row"></div>
-          <button id="repair-button" class="primary" type="button">辅助检修</button>
+          <button id="repair-button" class="subtle" type="button">读取检测报告</button>
+        </div>
+        <div id="repair-report" class="repair-report" hidden>
+          <p id="diagnosis" class="diagnosis"></p>
+          <div id="repair-options" class="repair-options" role="group" aria-label="处理方案"></div>
+          <p id="repair-feedback" class="repair-feedback" role="status"></p>
         </div>
         <div id="tune-controls" class="tune-controls" hidden>
-          <label class="dial" for="dial"><span id="signal-label"></span><input id="dial" type="range" min="0" max="1000" value="470"><span class="visually-hidden">调谐旋钮</span></label>
+          <label class="dial" for="dial"><span id="signal-label"></span><span class="dial-reading" id="dial-reading"></span><input id="dial" type="range" min="0" max="1000" value="470"><span class="visually-hidden">调谐旋钮</span></label>
           <button id="capture-button" class="primary" type="button">捕获信号</button>
         </div>
         <div id="passive-controls" class="passive-controls" hidden><button class="subtle" id="continue-button" type="button" hidden></button></div>
@@ -82,7 +87,7 @@
         <div class="player-data"><span class="player-name">地球观测员</span><span class="player-status"><i></i><span id="player-label">等待委托</span></span><div class="health"><span id="health"></span></div></div>
       </div>
     </aside>
-    <div class="mode-indicator" id="auto-indicator"><span class="signal-dot"></span><span id="auto-copy">自动守听 · 开</span></div>
+    <div class="mode-indicator" id="auto-indicator"><span class="signal-dot"></span><span id="auto-copy">手动值班</span></div>
     <div class="notices" id="notice" role="status" aria-live="polite"></div>
 
     <div id="station-transition" class="station-transition" data-motion="boot" data-state="playing" aria-hidden="true">
