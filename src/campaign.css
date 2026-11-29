@@ -173,3 +173,16 @@
   .top .tool { min-width: 0; padding-inline: 4px; }
   .top .tool b { font-size: 10px; white-space: nowrap; }
 }
+.radio-comic-pop {
+  position: absolute; right: 9px; top: 28px; width: 75px; height: 51px;
+  z-index: 2; object-fit: cover; border: 1px solid var(--leaf-hi);
+  box-shadow: 3px 3px #222a23; background: var(--ink); pointer-events: none;
+  animation: radio-comic-pop .62s ease-out both;
+}
+@keyframes radio-comic-pop {
+  0% { opacity: .25; transform: scale(.83) rotate(-5deg); }
+  40% { opacity: 1; transform: scale(1.06) rotate(3deg); }
+  59% { opacity: .8; }
+  100% { opacity: 1; transform: none; }
+}
+:root[data-reduced="true"] .radio-comic-pop { animation: none; }

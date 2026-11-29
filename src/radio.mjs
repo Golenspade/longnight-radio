@@ -57,6 +57,7 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
   let mode = radioBand(preferences.frequency, clips);
   let playingItem = null;
   let blocked = false;
+  let reportedGeneration = -1;
   let updatedBy = 0;
   let stationTimer;
   let staticTimer;
@@ -300,7 +301,12 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
   });
   dial.addEventListener('change', () => goFrequency(Number(dial.value)));
   audio.addEventListener('playing', () => {
-    if (powered && mode.type === 'clip' && playingItem?.id === mode.clip.id) onClip(mode.clip);
+    if (!powered || mode.type !== 'clip' || playingItem?.id !== mode.clip.id || reportedGeneration === updatedBy) return;
+    reportedGeneration = updatedBy;
+    if (mode.clip.frequency === '287') message = '接收提示：前辈的归档笔记藏着另一段频率。';
+    if (mode.clip.frequency === '0417') message = '归档提示：下一班抄这组数字时，记得保留开头的零。';
+    showReadout();
+    onClip(mode.clip);
   });
   audio.addEventListener('ended', () => {
     if (!powered || blocked) return;

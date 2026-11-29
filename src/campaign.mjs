@@ -147,7 +147,7 @@ function nextChapter(state) {
   state.stage += 1;
   Object.assign(state, {
     phase: 'arrival', elapsed: 0, work: 0, module: 0, openBay: false, repairStep: 0, connected: [],
-    tuning: state.stage % 2 ? .94 : .07, working: [], buffs: [], lock: null, recovery: null,
+    tuning: currentChapter(state).storm ? .025 : state.stage % 2 ? .94 : .07, working: [], buffs: [], lock: null, recovery: null,
   });
   enqueue(state, 'intro');
 }
@@ -578,9 +578,11 @@ export function machineView(state) {
   const captured = read.peaks.filter(peak => state.working.includes(peak.key));
   const target = chapter.carriers[0].position;
   const currentRepair = state.phase === 'repair' ? state.module : -1;
+  const lowBand = chapter.storm && state.module === 0 && state.phase !== 'end';
   const part = partToRepair(state);
   return {
     frequency: chapter.frequency, tuning: dialValue(state), target,
+    lowBand, displayFrequency: lowBand ? '213.700' : undefined,
     stage: state.stage, phase: state.phase === 'arrival' ? 'tutorial' : state.phase === 'ready' || state.phase === 'choice' ? 'story' : state.phase === 'end' ? 'done' : state.phase,
     currentRepair, repairs: chapter.repairs.map((_, i) => Number(i < state.module)),
     inspecting: state.openBay, repairKind: part?.kind, repairStep: state.repairStep,

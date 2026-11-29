@@ -256,7 +256,7 @@ function createDisplay(parent, m) {
     // The renderer passes zero time when motion is reduced. The live dials and state still refresh.
     const signature = time === 0
       ? [current, frequency, state.stage, locked, station, overload, golden, Math.round(tuning * 583), Math.round(target * 583),
-        Math.ceil(signal * 23), holding, Math.round(instability * 8), state.inspecting, state.status, state.rareHighlight, captured.join(','),
+        Math.ceil(signal * 23), holding, Math.round(instability * 8), state.inspecting, state.status, state.rareHighlight, state.lowBand, captured.join(','),
         ...peaks.map(peak => Math.round(peak.position * 583))].join(':')
       : '';
     if (frame === previousPaint && signature === previousSignal) return;
@@ -291,7 +291,7 @@ function createDisplay(parent, m) {
     if (powered) context.fillText('MHz', frequencyEnd + 6, 76);
     context.textAlign = 'right';
     context.fillStyle = locked ? '#f2e795' : trace;
-    const readout = state.inspecting ? 'SERVICE' : !powered ? 'NO POWER' : holding ? 'STABILISE' : overload ? 'OVERLOAD'
+    const readout = !powered ? 'NO POWER' : state.lowBand ? 'LOW BAND LATCH' : state.inspecting ? 'SERVICE' : holding ? 'STABILISE' : overload ? 'OVERLOAD'
       : current === 'capture' ? 'DECODING' : golden ? 'RESONANCE'
       : state.status === 'recorded' && current === 'tune' ? 'RECORDED'
         : locked ? 'LOCKED' : active ? 'TRACKING' : 'ON STANDBY';

@@ -64,11 +64,21 @@ let lastRecordTotal = Object.keys(state.records).length;
 let lastWarning = state.warnings;
 let lastStatus = '';
 let nextWhisper = 0;
+let comicTimer;
 let lastInterference = 0;
 let active = !document.hidden;
 const radio = createSideRadio({
   root: document, songs, clips, assetBase: import.meta.env.BASE_URL,
   onClip(clip) {
+    if (clip.frequency === '031') {
+      const comic = $('radio-comic-pop');
+      clearTimeout(comicTimer);
+      comic.hidden = true;
+      requestAnimationFrame(() => {
+        comic.hidden = false;
+        comicTimer = setTimeout(() => { comic.hidden = true; }, 1800);
+      });
+    }
     if (!rememberRadioClip(state, clip)) return;
     const aside = clip.frequency === '287' ? '前辈说，这台电台又串到有趣的频道了。' : clip.bonus && state.phase !== 'end' ? 'San +5' : '';
     notice(`捕获珍贵切片 · ${clip.title}${aside ? ` · ${aside}` : ''}`);
@@ -284,7 +294,7 @@ function doRepair(value) {
   }[result] ?? '';
   if (result === 'fixed') {
     flashUntil = performance.now() + 420;
-    notice(`${part.name} · 通过复测`);
+    notice(currentChapter(state).storm && state.module === 1 ? '低频互锁已解除 · 继续修复拾音链' : `${part.name} · 通过复测`);
     if (state.options.sound) playSignal('fault', 'relay');
   }
   changed();
@@ -400,7 +410,7 @@ function renderControls(force = false) {
     $('work-progress').value = state.phase === 'repair' ? state.module / chapter.repairs.length * 100 : 0;
   }
   if (state.phase === 'repair') {
-    setText($('control-copy'), state.openBay ? `${partToRepair(state).name} · 检修记录` : '打开亮起的检修仓，按报告操作。');
+    setText($('control-copy'), state.openBay ? `${partToRepair(state).name} · 检修记录` : chapter.storm && state.module === 0 ? '磁暴互锁：主机卡在低频。先修滤波件。' : '打开亮起的检修仓，按报告操作。');
     renderRepair();
   } else if (state.phase === 'choice') {
     renderChoices(actions, chapter);
