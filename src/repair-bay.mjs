@@ -62,7 +62,8 @@ function paintBoard(ctx, spec, index, controls) {
   for (const control of controls) {
     if (control.type === 'bolt') continue;
     const left = control.type !== 'port';
-    const tx = x(control.x + (left ? .048 : -.043));
+    const offset = control.type === 'switch' ? .102 : left ? .048 : -.043;
+    const tx = x(control.x + offset);
     const ty = y(control.y);
     const available = x(control.type === 'switch' ? .323 : .105) - x(0);
     ctx.textAlign = left ? 'left' : 'right';

@@ -12,7 +12,7 @@ export function repairLayout(part, stage, module) {
   if (part.kind === 'choice') {
     return part.steps.map((_, i) => ({
       id: 'switch-' + i, type: 'switch', value: part.steps[(i + stage + module + 1) % part.steps.length],
-      x: -.150, y: .104 - i * .113,
+      x: -.164, y: .112 - i * .101,
     }));
   }
   const wires = part.steps.map(line => line.split(' → '));
