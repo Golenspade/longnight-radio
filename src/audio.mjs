@@ -121,3 +121,56 @@ export function playSignal(kind, eventId) {
   sources.push([noise, now + span]);
   return true;
 }
+
+const cues = {
+  static: { duration: .57, low: 85, high: 128, color: 1380, hiss: .31 },
+  door: { duration: .30, low: 122, high: 55, color: 260, hiss: .31 },
+  clink: { duration: .28, low: 1480, high: 710, color: 2300, hiss: .073 },
+  impact: { duration: .23, low: 98, high: 47, color: 350, hiss: .28 },
+  overheat: { duration: .48, low: 698, high: 396, color: 980, hiss: .18 },
+  chime: { duration: .28, low: 702, high: 895, color: 2900, hiss: .04 },
+  whisper: { duration: .88, low: 54, high: 47, color: 1120, hiss: .22 },
+};
+
+export function playCue(name) {
+  if (context?.state !== 'running' || !master || !cues[name]) return false;
+  const cue = cues[name];
+  const now = context.currentTime;
+  const stopAt = now + cue.duration;
+  const output = context.createGain();
+  output.gain.setValueAtTime(.0001, now);
+  output.gain.exponentialRampToValueAtTime(.18, now + (name === 'whisper' ? .18 : .018));
+  output.gain.exponentialRampToValueAtTime(.0001, stopAt);
+  output.connect(master);
+
+  const oscillator = context.createOscillator();
+  oscillator.type = name === 'static' || name === 'overheat' ? 'triangle' : 'sine';
+  oscillator.frequency.setValueAtTime(cue.low, now);
+  oscillator.frequency.exponentialRampToValueAtTime(cue.high, stopAt);
+  oscillator.connect(output);
+  oscillator.start(now);
+  oscillator.stop(stopAt);
+
+  const source = context.createBufferSource();
+  const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * cue.duration), context.sampleRate);
+  const samples = buffer.getChannelData(0);
+  const random = seededRandom(eventSeed(name));
+  for (let i = 0; i < samples.length; i += 1) {
+    const pulse = .4 + .6 * Math.sin(i / context.sampleRate * (name === 'whisper' ? 15 : 63)) ** 2;
+    samples[i] = (random() * 2 - 1) * cue.hiss * pulse;
+  }
+  source.buffer = buffer;
+  const filter = context.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.value = cue.color;
+  filter.Q.value = .65;
+  source.connect(filter).connect(output);
+  source.start(now);
+  source.onended = () => {
+    oscillator.disconnect();
+    source.disconnect();
+    filter.disconnect();
+    output.disconnect();
+  };
+  return true;
+}

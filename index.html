@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#d4da7b">
-  <meta name="description" content="接下西装宇宙猫折影的委托，修好 3D 接收机，在十个频段中寻找远方的信号。">
-  <title>长夜频率 · LONG NIGHT RADIO</title>
+  <meta name="description" content="跟羽啾一起值夜班。修复 3D 接收机、提交电波、管理补给，在十关中寻找深空的奇异信号。">
+  <title>长夜频率 · 羽啾 Chu2u</title>
   <link rel="icon" href="./assets/rx.svg" type="image/svg+xml">
   <script type="module" src="/src/app.mjs"></script>
 </head>
@@ -16,11 +16,15 @@
     <header class="top">
       <div class="brand">
         <img src="./assets/rx.svg" alt="" width="45" height="45">
-        <div><h1>长夜频率</h1><p>LONG NIGHT RADIO</p></div>
+        <div><h1>长夜频率</h1><p>羽啾 Chu2u</p></div>
       </div>
       <div class="mission-track" aria-label="十关任务进度"><span>RX–07 <b id="track-title">任务简报</b></span><div id="track" aria-hidden="true"></div></div>
       <nav aria-label="游戏菜单" class="tools">
+        <button id="handoff-open" class="tool campaign-tool" type="button"><b>交信号</b><small id="pending-count">0</small></button>
+        <button id="shop-open" class="tool campaign-tool" type="button" hidden><b>商店</b></button>
+        <button id="bag-open" class="tool campaign-tool" type="button"><b>补给</b></button>
         <button id="archive-open" class="tool" type="button"><span aria-hidden="true" data-icon="book"></span><b>档案</b><small id="archive-count">0</small></button>
+        <button id="radio-open" class="tool campaign-tool" type="button" aria-controls="side-radio" aria-expanded="false"><b>副电台</b></button>
         <button id="settings-open" class="tool" type="button" aria-label="设置"><span aria-hidden="true" data-icon="settings"></span></button>
       </nav>
     </header>
@@ -29,6 +33,7 @@
       <div class="window-bar monitor-bar" aria-hidden="true"><b>rx07 / live</b><span class="chrome-buttons"><i></i><i></i></span></div>
       <canvas id="world" aria-label="第七观测站 3D 场景" tabindex="-1"></canvas>
       <div class="view-shade" aria-hidden="true"></div>
+      <div class="signal-distortion" aria-hidden="true"></div>
     </div>
     <div id="marker" class="world-marker" aria-hidden="true" hidden><i></i><span id="marker-copy"></span></div>
 
@@ -43,20 +48,24 @@
         <h2 id="stage-title"></h2>
         <p id="stage-intro"></p>
         <dl><div><dt>监听频段</dt><dd><b id="stage-frequency"></b> <small>MHz</small></dd></div><div><dt>本关记录</dt><dd id="stage-count"></dd></div></dl>
-        <button id="last-record" class="record-preview" type="button" hidden><small>最近入档</small><b id="last-title"></b><span aria-hidden="true">↗</span></button>
+        <p id="review-summary" class="review-summary" hidden></p>
       </div>
     </aside>
 
     <div id="webgl-note" class="webgl-note" hidden>3D 场景无法显示。可以用操作台继续游戏，或更换支持 WebGL 2 的浏览器。</div>
 
-    <section class="dialogue" id="dialogue" aria-label="西装宇宙猫的任务简报">
-      <div class="window-bar dialogue-identity"><b>折影</b><small>宇宙猫 · 跨域联络员</small><span class="dialogue-step" id="dialogue-step"></span><span class="chrome-buttons" aria-hidden="true"><i></i></span></div>
+    <section class="dialogue campaign-dialogue" id="dialogue" aria-label="当前对话" hidden>
+      <div class="window-bar dialogue-identity"><b id="speaker-name"></b><small id="speaker-role"></small><span class="dialogue-step" id="dialogue-step"></span><span class="chrome-buttons" aria-hidden="true"><i></i></span></div>
+      <figure id="scene-art" class="scene-art" hidden><img id="scene-image" alt=""></figure>
       <div class="dialogue-body">
-        <p id="dialogue-text"></p>
-        <div class="dialogue-actions"><button class="quiet" type="button" id="skip-intro">跳过教程</button><button class="primary" type="button" id="dialogue-next">接受委托</button></div>
+        <div class="character-line"><img id="dialogue-portrait" alt="" width="66" height="66"><p id="dialogue-text"></p></div>
+        <div class="dialogue-actions"><div id="dialogue-options" class="dialogue-choices"></div><button class="primary" type="button" id="dialogue-next">继续</button></div>
       </div>
     </section>
-
+    <section class="arrival" id="arrival" aria-labelledby="arrival-title" hidden>
+      <div class="window-bar"><b>RX–07 / <span>观测所入口</span></b><span class="chrome-buttons" aria-hidden="true"><i></i></span></div>
+      <div><p>羽啾 Chu2u</p><h2 id="arrival-title">长夜频率</h2><p>一般路过宇宙猫，今晚轮到你值班。</p><button class="primary" id="start-shift" type="button">去观测所报到</button></div>
+    </section>
     <section class="controls" id="console" aria-label="接收机操作台" tabindex="-1" hidden>
       <div class="window-bar controls-top"><span class="signal-dot"></span><b id="phase-label"></b><span id="phase-status"></span><button class="view-toggle" id="view-button" type="button" aria-label="切换检修视角" title="切换检修视角"><span aria-hidden="true" data-icon="camera"></span></button></div>
       <div class="control-body">
@@ -67,6 +76,7 @@
         </div>
         <div id="repair-report" class="repair-report" hidden>
           <p id="diagnosis" class="diagnosis"></p>
+          <div id="repair-connections" class="repair-connections" hidden></div>
           <div id="repair-options" class="repair-options" role="group" aria-label="处理方案"></div>
           <p id="repair-feedback" class="repair-feedback" role="status"></p>
         </div>
@@ -74,7 +84,7 @@
           <label class="dial" for="dial"><span id="signal-label"></span><span class="dial-reading" id="dial-reading"></span><input id="dial" type="range" min="0" max="1000" value="470"><span class="visually-hidden">调谐旋钮</span></label>
           <button id="capture-button" class="primary" type="button">捕获信号</button>
         </div>
-        <div id="passive-controls" class="passive-controls" hidden><button class="subtle" id="continue-button" type="button" hidden></button></div>
+        <div id="task-actions" class="task-actions"></div>
         <div class="progression"><progress id="work-progress" aria-label="当前操作进度" max="100" value="0"></progress></div>
       </div>
     </section>
@@ -82,11 +92,44 @@
     <aside class="player" aria-label="观测员状态">
       <div class="window-bar player-bar" aria-hidden="true"><b>rx07 / observer</b><span class="chrome-buttons"><i></i></span></div>
       <div class="player-body">
-        <div class="portrait"><img src="./assets/orb-cats.webp" alt="在透明浮空球里的蓝色与绿色宇宙猫" width="84" height="64"></div>
-        <div class="player-data"><span class="player-name">地球观测员</span><span class="player-status"><i></i><span id="player-label">等待委托</span></span><div class="health"><span id="health"></span></div></div>
+        <div class="portrait"><img id="player-image" src="./assets/orb-cats.webp" alt="一般路过宇宙猫" width="84" height="64"></div>
+        <div class="player-data">
+          <span class="player-name">一般路过宇宙猫</span>
+          <div class="resource"><label for="water-meter">含水量</label><meter id="water-meter" max="100" value="93"></meter><b id="water-count">93%</b></div>
+          <div class="resource"><label for="san-meter">San</label><meter id="san-meter" max="100" value="100"></meter><b id="san-count">100%</b></div>
+          <div class="resource"><label for="stability-meter">稳定度</label><meter id="stability-meter" max="100" value="72"></meter><b id="stability-count">72%</b></div>
+          <span class="player-status"><span id="warnings">查岗 0 / 3</span></span>
+        </div>
       </div>
     </aside>
-    <div class="mode-indicator" id="auto-indicator"><span class="signal-dot"></span><span id="auto-copy">手动值班</span></div>
+    <div class="mode-indicator"><span class="signal-dot"></span><span id="wallet">0 星币</span></div>
+    <aside class="side-radio" id="side-radio" aria-labelledby="radio-title" hidden>
+      <div class="window-bar"><b id="radio-title">RX–B / 桌角电台</b><button type="button" id="radio-close" class="radio-close" aria-label="收起副电台">×</button></div>
+      <div class="radio-body">
+        <div class="radio-display">
+          <span id="radio-frequency-screen">FM 88.0</span>
+          <div class="radio-marquee"><span id="radio-title-line">关机</span></div>
+          <a id="radio-source" href="#" target="_blank" rel="noopener noreferrer" hidden>原始出处 ↗</a>
+        </div>
+        <div class="radio-transport">
+          <button type="button" id="radio-power" class="primary" aria-pressed="false">开机</button>
+          <button type="button" id="radio-mute" class="subtle" aria-pressed="false">静音</button>
+          <button type="button" id="radio-prev" class="subtle" aria-label="上一首">‹</button>
+          <button type="button" id="radio-next" class="subtle" aria-label="下一首">›</button>
+          <button type="button" id="radio-order" class="subtle" aria-pressed="false">顺序</button>
+        </div>
+        <label class="radio-volume" for="radio-volume">音量 <input type="range" id="radio-volume" min="0" max="100" value="42"><b id="radio-volume-label">42%</b></label>
+        <label class="radio-tuner" for="radio-dial"><span>副电台调频</span><input type="range" id="radio-dial" min="0" max="1600" value="880" aria-valuetext="FM 88.0"></label>
+        <form class="radio-entry" id="radio-entry">
+          <label for="radio-input">频率</label><input type="text" id="radio-input" inputmode="decimal" value="88.0" maxlength="7" autocomplete="off">
+          <button type="submit" class="subtle">调到</button>
+          <button type="button" class="subtle" id="radio-music">回音乐台</button>
+        </form>
+        <button type="button" id="radio-stream" class="subtle radio-stream" aria-pressed="false">直播间模式</button>
+        <p class="radio-help" id="radio-help" role="status">FM 88.0–99.0 播官方歌曲。也可以输入纸条上的数字。</p>
+      </div>
+      <audio id="radio-audio" preload="none"></audio>
+    </aside>
     <div class="notices" id="notice" role="status" aria-live="polite"></div>
 
     <div id="station-transition" class="station-transition" data-motion="boot" data-state="playing" aria-hidden="true">

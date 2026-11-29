@@ -1,24 +1,25 @@
 import './style.css';
-import { endings, stages, tutorial } from './story.mjs';
-import { repairExercise } from './workbench.mjs';
+import './campaign.css';
+import { createSideRadio } from './radio.mjs';
+import { clips, songs } from './radio-library.mjs';
+import { characters, chapters, drops, gear, numberNotes, outcomes, supplies } from './campaign-data.mjs';
 import {
-  activeStage, advance, applyRepair, captureSignal, finishTutorial, inspectRepair, legacySaveKey, machineSnapshot, newGame, outcome,
-  restart, restoreSave, rewind, routes, saveKey, setTuning,
-  submitChoice, totalRecords,
-} from './game.mjs';
+  allCampaignRecords, amountSubmitted, beginRecovery, buy, campaignSaveKey, cancelRecovery, canAttemptStrange, canCloseChapter,
+  chooseBanter, chooseEvent, completeChapter, continueScene, currentChapter, currentScene, enterHiddenBand, galleryNames, has,
+  inspectBay, machineView, newShift, normalQuota, observeTime, partToRepair, pendingSignals, recordByKey,
+  rememberRadioClip, reopenEnding, repairStep, requestedReview, requiredSignals, restoreShift, signalReading, stabilityLimit,
+  startCapture, startShift, stationMood, submittedThisCycle, submitSignals, tuneComplete, tuneDial, turnRate, useItem, useOrdinaryBand,
+} from './campaign.mjs';
 import { createWorld } from './world.mjs';
-import { enableAudio, playSignal, silenceAudio } from './audio.mjs';
+import { enableAudio, playCue, playSignal, silenceAudio } from './audio.mjs';
+import { legacySaveKey, restoreSave, saveKey } from './game.mjs';
+import { stages as oldChapters } from './story.mjs';
 
 const $ = id => document.getElementById(id);
-const set = (node, text) => { if (node.textContent !== String(text)) node.textContent = text; };
 const digits = n => String(n).padStart(2, '0');
-const bounded = value => Math.min(1, Math.max(0, value));
-const systemReduced = matchMedia('(prefers-reduced-motion: reduce)');
-const nodes = {
-  game: $('game'), canvas: $('world'), controls: $('console'), objective: $('objective'),
-  modal: $('modal'), mark: $('marker'), dial: $('dial'), caption: $('dialogue'), task: $('stage-title'),
-  transition: $('station-transition'), inbox: $('inbox'), inboxList: $('inbox-list'),
-};
+const setText = (node, copy) => { if (node.textContent !== String(copy)) node.textContent = copy; };
+const assets = `${import.meta.env.BASE_URL}assets/campaign/`;
+const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 const icons = {
   book: '<path d="M3.5 5.9h6a3 3 0 0 1 2.5 1.4 3 3 0 0 1 2.5-1.4h6v12h-6a3 3 0 0 0-2.5 1.4 3 3 0 0 0-2.5-1.4h-6zm8.5 1.4v11.6"/>',
   settings: '<path d="m10 3-1 2.5-2 .9-2.5-.9-1.7 3 1.9 1.9v2.2L2.8 14.5l1.7 3 2.6-.9 2 .9 1 2.5h3.8l1-2.5 2-.9 2.6.9 1.7-3-1.9-1.9v-2.2l1.9-1.9-1.7-3-2.5.9-2-.9L14 3z"/><circle cx="12" cy="11.5" r="2.7"/>',
@@ -29,676 +30,868 @@ document.querySelectorAll('[data-icon]').forEach(node => {
   node.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${icons[node.dataset.icon]}</svg>`;
 });
 
-const order = stages.flatMap((stage, index) => stage.records.map(record => [record.id, { ...record, stage: index }]));
-const recordsById = new Map(order);
-const art = ['earth', 'earth', 'solar', 'solar', 'galaxy', 'anomaly', 'anomaly', 'echo', 'contact', 'contact'];
-const labels = { observation: '观测', fault: '故障', mystery: '谜讯', milestone: '里程碑' };
-const dots = stages.map(() => document.createElement('i'));
-$('track').append(...dots);
-let storageAvailable = true;
-let revision = 0;
+const stageDots = chapters.map(() => document.createElement('i'));
+$('track').append(...stageDots);
+
 let state;
+let revision = 0;
+let storageAvailable = true;
 try {
-  const raw = localStorage.getItem(saveKey);
-  revision = getRevision(raw);
-  state = restoreSave(raw ?? localStorage.getItem(legacySaveKey));
+  const raw = localStorage.getItem(campaignSaveKey);
+  state = restoreShift(raw);
+  revision = readRevision(raw);
 } catch {
   storageAvailable = false;
-  state = newGame();
+  state = newShift();
 }
-let tutorialStep = state.tutorialDone ? -1 : 0;
-let practice = { ...newGame(), tuning: .12 };
-let repairSignature = '';
-let repairFeedback = '';
-let camera = 'station';
-let worldEnding = state.phase === 'done' ? outcome(state.choices) : null;
-let noteTimer;
-let lastSaved = Date.now();
-let lastFocus;
-let moduleSignature = '';
-let archiveStage = 0;
-let world;
-let flashUntil = 0;
-let displayedSignals = '';
-let motionTimer;
-const bootSince = performance.now();
 
-function el(tag, className, copy) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (copy != null) set(node, copy);
-  return node;
-}
-function button(copy, handler, kind = 'subtle') {
-  const item = el('button', kind, copy);
+let world;
+let camera = 'station';
+let repairLead = '';
+let feedback = '';
+let flashUntil = 0;
+let impactUntil = 0;
+let stageTimer;
+let noticeTimer;
+let modalTrigger = null;
+let modalKind = '';
+let lastWrite = performance.now();
+let lastTick = performance.now();
+let lastDraw = '';
+let previousScene = '';
+let lastChapter = state.stage;
+let lastRecordTotal = Object.keys(state.records).length;
+let lastWarning = state.warnings;
+let lastStatus = '';
+let nextWhisper = 0;
+let lastInterference = 0;
+let active = !document.hidden;
+const radio = createSideRadio({
+  root: document, songs, clips, assetBase: import.meta.env.BASE_URL,
+  onClip(clip) {
+    if (!rememberRadioClip(state, clip)) return;
+    const aside = clip.frequency === '287' ? '前辈说，这台电台又串到有趣的频道了。' : clip.bonus && state.phase !== 'end' ? 'San +5' : '';
+    notice(`捕获珍贵切片 · ${clip.title}${aside ? ` · ${aside}` : ''}`);
+    changed();
+  },
+});
+
+const node = (tag, className, text) => {
+  const item = document.createElement(tag);
+  if (className) item.className = className;
+  if (text != null) item.textContent = text;
+  return item;
+};
+
+function button(copy, onClick, style = 'subtle', disabled = false) {
+  const item = node('button', style, copy);
   item.type = 'button';
-  item.addEventListener('click', handler);
+  item.disabled = disabled;
+  item.addEventListener('click', onClick);
   return item;
 }
-function paragraphs(body, ...lines) {
-  body.append(...lines.map(text => el('p', '', text)));
-}
-function notify(message) {
-  clearTimeout(noteTimer);
-  $('notice').replaceChildren(el('div', 'notice-line', message));
-  noteTimer = setTimeout(() => $('notice').replaceChildren(), 3800);
-}
-function allowMotion() {
-  return !state.reduced && !systemReduced.matches && !document.hidden;
+
+function notice(copy) {
+  clearTimeout(noticeTimer);
+  $('notice').replaceChildren(node('div', 'notice-line', copy));
+  noticeTimer = setTimeout(() => $('notice').replaceChildren(), 3000);
 }
 
-function stopTransition() {
-  clearTimeout(motionTimer);
-  nodes.transition.dataset.state = 'idle';
+function readRevision(raw) {
+  try { return Number(JSON.parse(raw)?.revision) || 0; } catch { return 0; }
 }
 
-function finishBoot() {
-  if (nodes.transition.dataset.motion !== 'boot' || nodes.transition.dataset.state !== 'playing') return;
-  clearTimeout(motionTimer);
-  if (!allowMotion()) {
-    stopTransition();
-    return;
-  }
-  motionTimer = setTimeout(() => {
-    nodes.transition.dataset.state = 'leaving';
-    motionTimer = setTimeout(stopTransition, 310);
-  }, Math.max(0, 680 - (performance.now() - bootSince)));
-}
-
-function showTuningTransition(index) {
-  if (!allowMotion()) return;
-  stopTransition();
-  nodes.transition.dataset.motion = 'switch';
-  set($('transition-mode'), 'connect');
-  set($('transition-title'), `CH ${digits(index + 1)}`);
-  set($('transition-detail'), stages[index].name);
-  nodes.transition.dataset.state = 'playing';
-  motionTimer = setTimeout(stopTransition, 790);
-}
-function getRevision(raw) {
+function save() {
+  lastWrite = performance.now();
+  if (!storageAvailable) return;
   try {
-    const value = JSON.parse(raw)?.revision;
-    return Number.isSafeInteger(value) && value >= 0 ? value : 0;
-  } catch { return 0; }
-}
-function syncSave(raw) {
-  if (!storageAvailable) return false;
-  try { raw ??= localStorage.getItem(saveKey); } catch { return false; }
-  const newRevision = getRevision(raw);
-  if (newRevision <= revision) return false;
-
-  revision = newRevision;
-  const previous = state;
-  state = restoreSave(raw);
-  if (state.stage !== previous.stage || state.module !== previous.module) repairFeedback = '';
-  if (state.tutorialDone) tutorialStep = -1;
-  worldEnding = state.phase === 'done' ? outcome(state.choices) : null;
-  if (previous.sound && !state.sound) silenceAudio();
-  lastSaved = Date.now();
-  if (nodes.modal.open && ($('modal-kicker').textContent.includes('观测决策') || $('modal-kicker').textContent.includes(' END /'))
-    && (previous.stage !== state.stage || previous.phase !== state.phase)) nodes.modal.close();
-  render();
-  return true;
-}
-function persist() {
-  lastSaved = Date.now();
-  if (!storageAvailable) return true;
-  if (syncSave()) return false;
-  try {
-    localStorage.setItem(saveKey, JSON.stringify({ ...state, revision: revision + 1 }));
-    revision += 1;
-  } catch {
-    storageAvailable = false;
-    notify('当前浏览器无法保存进度。');
-  }
-  return true;
-}
-
-function currentMachine() {
-  const session = tutorialStep < 0 ? state : practice;
-  const machine = machineSnapshot(session);
-  if (tutorIdle()) machine.phase = 'tutorial';
-  return { ...machine, flash: performance.now() < flashUntil };
-}
-
-function nextTutorial(step) {
-  tutorialStep = step;
-  repairFeedback = '';
-  render();
-  if (step === 3) $('dialogue-next').focus({ preventScroll: true });
-}
-
-function begin() {
-  if (syncSave() || state.tutorialDone) return;
-  tutorialStep = -1;
-  camera = 'station';
-  finishTutorial(state, Date.now());
-  persist();
-  render();
-  showTuningTransition(state.stage);
-  nodes.controls.focus({ preventScroll: true });
-  notify('已进入第 01 关 · 山脊开机');
-}
-
-function renderTutorial() {
-  nodes.caption.hidden = tutorialStep < 0;
-  if (tutorialStep < 0) return;
-  set($('dialogue-step'), `${digits(tutorialStep + 1)} / 04`);
-  set($('dialogue-text'), tutorial[tutorialStep].text);
-  set($('dialogue-next'), ['接受委托', '定位检修仓', '靠近调谐旋钮', '开始值班'][tutorialStep]);
-}
-
-function renderStage() {
-  const stage = activeStage(state);
-  const inTutorial = tutorialStep >= 0;
-  nodes.game.dataset.tutorial = String(tutorialStep);
-  nodes.objective.hidden = inTutorial;
-  nodes.controls.hidden = tutorIdle();
-  const skipLink = document.querySelector('.skip');
-  skipLink.href = tutorIdle() ? '#dialogue-next' : '#console';
-  set(skipLink, tutorIdle() ? '跳到当前对话' : '跳到操作台');
-  $('auto-indicator').dataset.auto = String(state.auto);
-  set($('auto-copy'), state.auto ? '扫频辅助 · 开' : '手动值班');
-  set($('track-title'), inTutorial ? '任务简报' : state.phase === 'done' ? '观测结束' : `${digits(state.stage + 1)} / ${stages.length} 关`);
-  dots.forEach((dot, index) => {
-    const phase = !inTutorial && (state.phase === 'done' || index < state.stage) ? 'complete'
-      : !inTutorial && index === state.stage ? 'current' : 'pending';
-    dot.dataset.state = phase;
-  });
-  set($('archive-count'), state.archive.length);
-  set($('objective-index'), `STAGE ${digits(state.stage + 1)}`);
-  set($('objective-code'), stage.sector);
-  set(nodes.task, stage.name);
-  set($('stage-intro'), stage.intro);
-  set($('stage-frequency'), stage.frequency);
-  set($('stage-count'), `${digits(state.record)} / ${stage.records.length}`);
-  const record = recordsById.get(state.archive.at(-1));
-  $('last-record').hidden = !record;
-  set($('last-title'), record?.title ?? '');
-  renderInbox(inTutorial);
-}
-
-function renderInbox(inTutorial) {
-  nodes.inbox.hidden = inTutorial;
-  const ids = state.archive.slice(-3).reverse();
-  const signature = ids.join(',');
-  if (displayedSignals === signature && nodes.inboxList.childElementCount) return;
-  displayedSignals = signature;
-  const focused = document.activeElement?.dataset.signalId;
-  const rows = ids.map(id => {
-    const record = recordsById.get(id);
-    const row = el('li');
-    const entry = button('', () => showRecord(id), 'inbox-record');
-    entry.dataset.signalId = id;
-    entry.append(el('small', '', `${record.id} · ${labels[record.type]}`), el('b', '', record.title));
-    row.append(entry);
-    return row;
-  });
-  if (!rows.length) rows.push(el('li', 'inbox-empty', '等待第一条信号…'));
-  nodes.inboxList.replaceChildren(...rows);
-  if (focused) {
-    const same = rows.flatMap(row => Array.from(row.children)).find(entry => entry.dataset.signalId === focused);
-    (same ?? $('archive-open')).focus({ preventScroll: true });
-  }
-}
-
-function tutorIdle() { return tutorialStep === 0 || tutorialStep === 3; }
-
-function renderModules(stage, index) {
-  const signature = `${stage.id}:${index}:${tutorialStep}`;
-  if (signature === moduleSignature) return;
-  moduleSignature = signature;
-  const row = $('module-row');
-  const focused = row.contains(document.activeElement);
-  row.replaceChildren(...stage.bands.map((part, i) => {
-    const item = button(i < index ? `✓ ${part}` : part, () => onAction(`repair${i}`), 'module');
-    item.dataset.state = i < index ? 'complete' : i === index ? 'current' : 'waiting';
-    item.disabled = i !== index;
-    item.setAttribute('aria-label', i === index ? `检测${part}` : `${part}，${i < index ? '已完成' : '待处理'}`);
-    return item;
-  }));
-  if (focused) row.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
-}
-
-function renderRepair(m, stage) {
-  renderModules(stage, m.currentRepair);
-  const report = $('repair-report');
-  const detail = repairExercise(m.stage, m.currentRepair);
-  $('repair-button').hidden = m.inspecting;
-  set($('control-copy'), m.inspecting ? `${stage.bands[m.currentRepair]} · 检测报告`
-    : tutorialStep === 1 ? '打开供电闸，读取检测报告。' : stage.fault);
-  report.hidden = !m.inspecting;
-  if (!m.inspecting) return;
-  const signature = `${m.stage}:${m.currentRepair}`;
-  if (signature !== repairSignature) {
-    repairSignature = signature;
-    set($('diagnosis'), detail.report);
-    $('repair-options').replaceChildren(...detail.options.map(([id, label]) =>
-      button(label, () => chooseRepair(id), 'subtle')));
-  }
-  set($('repair-feedback'), repairFeedback);
-}
-
-function chooseRepair(option) {
-  if (syncSave()) return;
-  const session = tutorialStep === 1 ? practice : state;
-  if (session.phase !== 'repair' || !session.inspecting) return;
-  const index = session.module;
-  if (!applyRepair(session, option)) {
-    repairFeedback = repairExercise(session.stage, index).rejection;
-    renderControls();
-    return;
-  }
-  repairFeedback = '';
-  flashUntil = performance.now() + 420;
-  if (state.sound) playSignal('fault', 'relay');
-  if (tutorialStep === 1) {
-    nextTutorial(2);
-  } else {
-    const part = activeStage(session).bands[index];
-    persist();
-    renderControls();
-    notify(`${part} · 校验通过`);
-  }
-  const next = session.phase === 'tune' ? nodes.dial : $('module-row').querySelector('button:not(:disabled)');
-  next?.focus({ preventScroll: true });
-}
-
-const phaseNames = { repair: '设备检修', tune: '频率捕获', capture: '信号归档', story: '本关记录完成', done: '本轮值班完成' };
-function renderControls() {
-  const m = currentMachine();
-  const stage = stages[m.stage];
-  const hidden = tutorIdle();
-  const expectChoice = !hidden && state.phase === 'story' && stage.decision;
-  set($('phase-label'), phaseNames[m.phase] ?? '第七观测站');
-  $('repair-controls').hidden = m.phase !== 'repair';
-  if (m.phase !== 'repair') $('repair-report').hidden = true;
-  $('tune-controls').hidden = m.phase !== 'tune';
-  $('passive-controls').hidden = !['capture', 'story', 'done'].includes(m.phase);
-  const jump = $('continue-button');
-  jump.hidden = !(expectChoice || m.phase === 'done');
-  set(jump, expectChoice ? '查看观测决定' : '查看本轮结局');
-  $('work-progress').value = m.progress * 100;
-  set($('phase-status'), hidden ? ''
-    : m.phase === 'tune' ? `${m.captured.length} / ${m.carriers} 路`
-      : expectChoice ? '等候你的决定'
-        : `${Math.round(m.progress * 100)}%`);
-  if (m.phase === 'repair') {
-    renderRepair(m, stage);
-  } else if (m.phase === 'tune') {
-    set($('control-copy'), tutorialStep === 2 ? '拖动旋钮，让游标对上波形峰顶，再按捕获。'
-      : m.carriers > 1 ? `需要分别捕获 ${m.carriers} 路窄带。宽峰是干扰。`
-        : m.spectrum.some(peak => peak.kind === 'noise') ? '捕获窄峰，避开宽峰干扰。'
-          : '拖动旋钮，让游标对上峰顶，再按捕获。');
-    const dialValue = Math.round(m.tuning * 1000);
-    if (Number(nodes.dial.value) !== dialValue) nodes.dial.value = dialValue;
-    const status = { search: '搜索中', locked: '已锁定', noise: '宽峰干扰', recorded: '此路已捕获' }[m.status];
-    set($('signal-label'), `${status} · 信号 ${Math.round(m.strength * 100)}%`);
-    set($('dial-reading'), `${(Number(m.frequency) + (m.tuning - m.target) * .22).toFixed(3)} MHz`);
-    $('capture-button').disabled = !m.locked;
-  } else if (m.phase === 'capture') {
-    set($('control-copy'), `正在解调信号 · 本关已入档 ${state.record} / ${stage.records.length}`);
-  } else if (m.phase === 'story') {
-    set($('control-copy'), expectChoice ? '这个决定会影响后续观测与结局。' : '接收机正在切换到下一频段。');
-  } else if (m.phase === 'done') {
-    set($('control-copy'), '信号仍在档案中。可回溯关键节点，继续观测其他结局。');
-  }
-
-  set($('player-label'), tutorialStep === 0 ? '等待委托' : tutorialStep >= 0 ? '新人训练'
-    : m.phase === 'repair' ? '接收机检修中' : m.phase === 'tune' ? '测读载频'
-      : m.phase === 'capture' ? '持续守听' : m.phase === 'story' ? '记录本轮值班' : '已交班');
-  const percent = tutorialStep >= 0 ? 25 + tutorialStep * 16
-    : m.phase === 'repair' ? m.progress * 72 + 16 : 100;
-  $('health').style.width = `${percent}%`;
-}
-function updateMotionSetting() {
-  document.documentElement.dataset.reduced = String(state.reduced || systemReduced.matches);
-  if (!allowMotion()) stopTransition();
-}
-
-function render() {
-  updateMotionSetting();
-  renderTutorial();
-  renderStage();
-  renderControls();
-}
-
-function sceneMarker(project) {
-  if (nodes.modal.open || tutorIdle() || !world) {
-    nodes.mark.hidden = true;
-    return;
-  }
-  const m = currentMachine();
-  const action = m.phase === 'repair' && !m.inspecting ? `repair${m.currentRepair}`
-    : m.phase === 'tune' ? m.locked ? 'capture' : 'tune' : null;
-  const position = action ? project(action) : null;
-  nodes.mark.hidden = !position;
-  if (position) {
-    const canvasRect = nodes.canvas.getBoundingClientRect();
-    const gameRect = nodes.game.getBoundingClientRect();
-    nodes.mark.style.left = `${position.x + canvasRect.left - gameRect.left}px`;
-    nodes.mark.style.top = `${position.y + canvasRect.top - gameRect.top}px`;
-    set($('marker-copy'), m.phase === 'repair' ? activeStage(state).bands[m.currentRepair] : m.locked ? '捕获' : '调谐');
-  }
-}
-
-function onAction(action) {
-  if (syncSave() || nodes.modal.open || tutorIdle()) return;
-  const session = tutorialStep < 0 ? state : practice;
-  if (action.startsWith('repair')) {
-    step();
-    if (inspectRepair(session, Number(action.slice(-1)))) {
-      if (session === state) persist();
-      renderControls();
-      $('repair-options').querySelector('button')?.focus({ preventScroll: true });
-    }
-  } else if (action === 'tune') {
-    tune(session.tuning + (session.tuning >= .98 ? -.024 : .024));
-  } else if (action === 'capture' && captureSignal(session)) {
-    flashUntil = performance.now() + 480;
-    if (session === practice) {
-      if (state.sound) playSignal('observation', 'training');
-      nextTutorial(3);
+    const raw = localStorage.getItem(campaignSaveKey);
+    if (readRevision(raw) > revision) {
+      acceptSave(raw);
       return;
     }
-    if (state.sound) playSignal('observation', 'lock');
-    // Start the archive clock at the press, even after a stalled display.
-    state.lastAt = Date.now();
-    persist();
-    render();
-    const count = machineSnapshot(state).carriers;
-    if (count > 1) notify(`载频已捕获 ${state.captured.length} / ${count}`);
-    (state.phase === 'tune' ? nodes.dial : nodes.controls).focus({ preventScroll: true });
+    localStorage.setItem(campaignSaveKey, JSON.stringify({ ...state, revision: ++revision }));
+  } catch {
+    storageAvailable = false;
+    notice('浏览器无法保存这一班的进度。');
   }
 }
 
-function tune(value) {
-  if (syncSave() || nodes.modal.open) return;
-  const session = tutorialStep < 0 ? state : practice;
-  if (!setTuning(session, value)) return;
-  if (session === state) persist();
-  renderControls();
-}
-
-function show(kicker, title, bodyContent, focusSelector = 'h2') {
-  const fragment = $('modal-template').content.cloneNode(true);
-  fragment.querySelector('#modal-kicker').textContent = kicker;
-  fragment.querySelector('h2').textContent = title;
-  bodyContent(fragment.querySelector('#modal-body'));
-  nodes.modal.dataset.kind = kicker.includes(' END /') ? 'ending' : kicker.includes('观测决策') ? 'decision' : 'window';
-  if (!nodes.modal.open) lastFocus = document.activeElement;
-  $('modal-content').replaceChildren(fragment);
-  if (!nodes.modal.open) nodes.modal.showModal();
-  nodes.modal.scrollTop = 0;
-  nodes.modal.querySelector(focusSelector)?.focus({ preventScroll: true });
-}
-
-function modalActions(body, ...buttons) {
-  const actions = el('div', 'modal-actions');
-  actions.append(...buttons);
-  body.append(actions);
-  return actions;
-}
-nodes.modal.addEventListener('close', () => {
-  if (lastFocus?.isConnected && !lastFocus.closest('[hidden]') && !lastFocus.disabled) lastFocus.focus({ preventScroll: true });
-  else if (!nodes.controls.hidden) nodes.controls.focus({ preventScroll: true });
-});
-
-function showChoice() {
-  const { decision, name } = activeStage(state);
-  if (!decision || state.phase !== 'story') return;
-  show(`STAGE ${digits(state.stage + 1)} / 观测决策`, decision.title, body => {
-    paragraphs(body, decision.text);
-    const list = el('div', 'option-list');
-    for (const option of decision.options) {
-      const item = button('', () => {
-        if (syncSave()) return;
-        const signals = submitChoice(state, option.id);
-        if (!signals.length) return;
-        nodes.modal.close();
-        handle(signals);
-      }, 'option');
-      item.append(el('strong', '', option.label), el('span', '', option.detail));
-      list.append(item);
-    }
-    body.append(list, el('p', 'choice-reminder', `${name} · 本轮只记录一个决定。通关后可回到此处重选。`));
-  });
-}
-
-function showEnding(key = outcome(state.choices)) {
-  if (!state.discovered.includes(key)) return;
-  const ending = endings[key];
-  const names = { normal: 'NORMAL END', bad: 'BAD END', true: 'TRUE END', quiet: 'QUIET END' };
-  show(`${names[key]} / ${ending.label}`, ending.title, body => {
-    paragraphs(body, ending.text, ending.epilogue);
-    modalActions(body, button('查看所有结局', showRoutes, 'primary'), button('回到接收站', () => nodes.modal.close()));
-  });
-}
-
-function showRoutes() {
-  show('ARCHIVE / ROUTES', '观测结局', body => {
-    paragraphs(body, `已找到 ${state.discovered.length} / ${routes.length} 个结局。回溯只重走选中的节点和后续关卡，之前入档的日志都会保留。`);
-    const cards = el('div', 'archive-list');
-    for (const id of routes) {
-      const ending = endings[id];
-      const known = state.discovered.includes(id);
-      const card = known ? button('', () => showEnding(id), 'outcome-card') : el('div', 'outcome-card');
-      card.append(el('b', '', known ? ending.title : `${ending.label} · 未解锁`), el('small', '', known ? ending.label : ending.requirement));
-      cards.append(card);
-    }
-    body.append(cards);
-    const choices = Object.keys(state.checkpoints).map(Number);
-    if (state.discovered.length) {
-      const list = modalActions(body, ...choices.map(index => button(`回到第 ${index + 1} 关决定`, () => {
-        if (!rewind(state, index, Date.now())) return;
-        worldEnding = null;
-        persist();
-        render();
-        showChoice();
-      })));
-      list.append(button('从第 1 关重新值班', () => {
-        restart(state, Date.now());
-        worldEnding = null;
-        persist();
-        render();
-        nodes.modal.close();
-      }));
-    }
-    modalActions(body, button('返回信号档案', () => showArchive(archiveStage)));
-  });
-}
-
-function showRecord(id, fromArchive = false) {
-  const record = recordsById.get(id);
-  if (!record || !state.archive.includes(id)) return;
-  const chapter = stages[record.stage];
-  show(`${record.id} / ${chapter.name} · ${labels[record.type]}`, record.title, body => {
-    const picture = el('img', 'record-art');
-    picture.src = `${import.meta.env.BASE_URL}assets/${art[record.stage]}.webp`;
-    picture.alt = '';
-    body.append(picture, el('p', 'record-source', `${record.source} · ${chapter.frequency} MHz`));
-    paragraphs(body, record.text);
-    const listen = button('试听电波', async () => {
-      if (await enableAudio()) playSignal(record.type, id);
-      else notify('当前浏览器无法播放音效。');
-    }, 'primary');
-    modalActions(body, listen, button(fromArchive ? '返回档案' : '返回接收台', () => {
-      if (fromArchive) showArchive(archiveStage, `[data-record="${id}"]`);
-      else nodes.modal.close();
-    }));
-  });
-}
-
-function showArchive(index = state.stage, focusSelector = 'h2') {
-  archiveStage = index;
-  const stage = stages[index];
-  show('ARCHIVE / SIGNALS', '信号档案', body => {
-    paragraphs(body, `已收集 ${state.archive.length} / ${totalRecords} 条日志 · ${state.discovered.length} / ${routes.length} 个结局`);
-    const tabs = el('div', 'archive-tabs');
-    for (const [i, item] of stages.entries()) {
-      const tab = button(digits(i + 1), () => showArchive(i, '[aria-pressed="true"]'));
-      tab.setAttribute('aria-label', `第 ${i + 1} 关，${item.name}`);
-      tab.setAttribute('aria-pressed', String(i === index));
-      tabs.append(tab);
-    }
-    body.append(tabs);
-    const counts = stage.records.filter(item => state.archive.includes(item.id)).length;
-    body.append(el('h3', 'archive-header', `${stage.name} · ${counts} / ${stage.records.length}`));
-    const list = el('div', 'archive-list');
-    for (const log of stage.records) {
-      const known = state.archive.includes(log.id);
-      const row = known ? button('', () => showRecord(log.id, true), 'archive-entry') : el('div', 'archive-entry missing');
-      if (known) row.dataset.record = log.id;
-      row.append(el('small', '', log.id), el('b', '', known ? log.title : '等待接收'));
-      list.append(row);
-    }
-    body.append(list);
-    modalActions(body, button('查看所有结局', showRoutes));
-  }, focusSelector);
-}
-
-function showSettings(focusSelector = 'h2') {
-  show('RX–07 / SETTINGS', '值班设置', body => {
-    paragraphs(body, '进度保存在当前浏览器。离站期间继续归档已捕获的信号。检修、捕获和剧情决定会等你回来。');
-    body.append(el('p', 'note', '羽啾 chu2u 非官方同人游戏 · 免费游玩'));
-    const list = el('div', 'setting-list');
-    const definitions = [
-      ['auto', '扫频辅助', '帮助游标靠近下一路载频。每路仍需要你确认捕获。'],
-      ['sound', '电波音效', '新信号与设备提示使用浏览器合成音。'],
-      ['reduced', '减少镜头动效', '关闭鼠标视差，减少镜头及环境动画。'],
-    ];
-    for (const [key, title, help] of definitions) {
-      const item = button('', async () => {
-        step();
-        state[key] = !state[key];
-        if (key === 'sound') {
-          if (state.sound) {
-            if (await enableAudio()) playSignal('observation', 'test');
-            else { state.sound = false; notify('当前浏览器无法开启音效。'); }
-          } else silenceAudio();
-        }
-        persist();
-        render();
-        showSettings(`[data-setting="${key}"]`);
-      }, 'setting');
-      item.dataset.setting = key;
-      item.setAttribute('aria-pressed', String(state[key]));
-      item.append(el('strong', '', `${title} · ${state[key] ? '开' : '关'}`), el('span', '', help));
-      list.append(item);
-    }
-    body.append(list);
-    modalActions(body, button('重读折影教程', () => {
-      if (!state.tutorialDone) {
-        tutorialStep = 0;
-        practice = { ...newGame(), tuning: .12 };
-        repairFeedback = '';
-        render();
-        nodes.modal.close();
-      } else {
-        show('FIELD GUIDE / TRAINING', '折影的值班笔记', review => {
-          paragraphs(review, ...tutorial.map(item => item.text));
-          modalActions(review, button('返回设置', () => showSettings()));
-        });
-      }
-    }));
-  }, focusSelector);
-}
-
-function handle(events, offline = false) {
-  if (!events.length) return;
-  if (!persist()) return;
-  const important = events.findLast(event => ['choice', 'ending'].includes(event.kind));
-  const stage = events.findLast(event => event.kind === 'stage');
-  const last = events.findLast(event => event.kind === 'record');
-  if (last) {
-    if (!document.hidden && !offline && state.sound) playSignal(last.record.type, last.record.id);
-    flashUntil = performance.now() + 290;
-  }
-  if (important?.kind === 'ending') worldEnding = important.ending;
+function acceptSave(raw) {
+  if (readRevision(raw) <= revision) return;
+  state = restoreShift(raw);
+  revision = readRevision(raw);
+  camera = 'station';
+  repairLead = '';
+  feedback = '';
   render();
-  if (document.hidden) return;
-  if (important?.kind === 'choice' && !nodes.modal.open) showChoice();
-  else if (important?.kind === 'ending' && !nodes.modal.open) showEnding(important.ending);
-  else if (stage && !offline && !nodes.modal.open) showTuningTransition(stage.stage);
-  if (offline && last) notify(`离站期间收到 ${events.filter(event => event.kind === 'record').length} 条信号`);
-  else if (stage) notify(`第 ${digits(stage.stage + 1)} 关 · ${stages[stage.stage].name}`);
-  else if (last) notify(`新信号 · ${last.record.title}`);
 }
 
-function step(offline = false) {
-  if (tutorialStep >= 0) return;
-  handle(advance(state, Date.now()), offline);
-  renderControls();
-  if (Date.now() - lastSaved > 4500 && state.phase !== 'done' && !(state.phase === 'story' && activeStage(state).decision)) persist();
-}
-
-$('dialogue-next').addEventListener('click', () => {
-  if (tutorialStep === 0) nextTutorial(1);
-  else if (tutorialStep === 1) changeCamera();
-  else if (tutorialStep === 2) changeCamera();
-  else if (tutorialStep === 3) begin();
+window.addEventListener('storage', event => {
+  if (event.key === campaignSaveKey) acceptSave(event.newValue);
 });
-$('skip-intro').addEventListener('click', begin);
-$('repair-button').addEventListener('click', () => onAction(`repair${tutorialStep === 1 ? 0 : state.module}`));
-$('capture-button').addEventListener('click', () => onAction('capture'));
-nodes.dial.addEventListener('input', event => tune(Number(event.target.value) / 1000));
-$('continue-button').addEventListener('click', () => state.phase === 'done' ? showEnding() : showChoice());
-$('archive-open').addEventListener('click', () => showArchive());
-$('last-record').addEventListener('click', () => showRecord(state.archive.at(-1)));
-$('settings-open').addEventListener('click', () => showSettings());
-$('view-button').addEventListener('click', changeCamera);
+window.addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => {
+  active = !document.hidden;
+  lastTick = performance.now();
+  if (!active) save();
+});
+
+function changed(renderModal = false) {
+  save();
+  render();
+  if (renderModal) {
+    if (currentScene(state)) closeModal();
+    else if (modalKind === 'shop') showShop();
+    else if (modalKind === 'bag') showBag();
+    else if (modalKind === 'handoff') showHandoff();
+  }
+}
+
+function reduced() {
+  return state.options.reduced || motionPreference.matches;
+}
+
 function changeCamera() {
   camera = camera === 'station' ? 'detail' : 'station';
   $('view-button').setAttribute('aria-pressed', String(camera === 'detail'));
 }
-document.addEventListener('click', () => {
-  if (state.sound) void enableAudio();
-}, { once: true, capture: true });
-window.addEventListener('storage', event => {
-  if (event.key === saveKey) syncSave(event.newValue);
-});
-window.addEventListener('pagehide', () => {
-  if (!state.tutorialDone || document.hidden || syncSave()) return;
-  advance(state, Date.now());
-  persist();
-});
-document.addEventListener('visibilitychange', () => {
-  syncSave();
-  if (document.hidden) {
-    stopTransition();
-    if (state.tutorialDone) persist();
-    return;
+
+function setImage(img, url) {
+  if (img.dataset.requested !== url) {
+    img.dataset.requested = url;
+    img.hidden = false;
+    img.setAttribute('src', url);
   }
-  step(true);
-  if (state.tutorialDone && !nodes.modal.open) {
-    if (state.phase === 'story' && activeStage(state).decision) showChoice();
-    else if (state.phase === 'done' && !worldEnding) showEnding();
+}
+
+function storyKey(scene) {
+  return scene ? `${state.stage}:${scene.id}:${scene.page}` : '';
+}
+
+function renderNarrative(scene) {
+  $('dialogue').hidden = !scene;
+  const key = storyKey(scene);
+  if (key === previousScene) return;
+  previousScene = key;
+  if (!scene) return;
+  const { line, page, length, image, choice } = scene;
+  const character = characters[line.speaker];
+  setText($('speaker-name'), character.name);
+  setText($('speaker-role'), character.role);
+  setText($('dialogue-step'), `${digits(page + 1)} / ${digits(length)}`);
+  setText($('dialogue-text'), line.text);
+  $('dialogue-next').hidden = Boolean(choice);
+  $('dialogue-options').replaceChildren(...(choice?.options ?? []).map((option, index) =>
+    button(option.label, () => { if (chooseBanter(state, index)) changed(); }, index ? 'subtle' : 'primary')));
+  setText($('dialogue-next'), page + 1 === length ? (scene.id === 'intro' ? '前往接收台' : '收起对话') : '继续');
+  setImage($('dialogue-portrait'), `${assets}portraits/${line.speaker}-${line.pose}.webp`);
+  $('scene-art').hidden = !image;
+  if (image) setImage($('scene-image'), `${assets}${image}.webp`);
+  const cue = line.cue ?? (page > 0 && page % 6 === 0 ? 'chime' : null);
+  if (cue && state.options.sound) playCue(cue);
+  if (cue === 'impact') impactUntil = performance.now() + 650;
+  if (!$('modal').open) (choice ? $('dialogue-options').firstElementChild : $('dialogue-next'))?.focus({ preventScroll: true });
+}
+
+function portraitPose() {
+  if (state.result === 'bad') return 'dry';
+  if (state.result === 'true' || state.result === 'hidden') return 'happy';
+  if (state.water < 20) return 'dry';
+  if (state.san < 39) return 'woozy';
+  if (state.water < 50) return 'thirst';
+  return state.phase === 'tune' ? 'listen' : 'wet';
+}
+
+function setMeter(key, value, limit = 100) {
+  const meter = $(`${key}-meter`);
+  meter.max = limit;
+  meter.value = value;
+  setText($(`${key}-count`), `${Math.ceil(value)}%`);
+}
+
+function renderHud(scene) {
+  const chapter = currentChapter(state);
+  const arrival = state.phase === 'arrival' && !scene;
+  const inScene = Boolean(scene);
+  $('game').dataset.tutorial = arrival || inScene ? '0' : '-1';
+  $('game').dataset.scene = inScene ? 'dialogue' : '';
+  $('game').dataset.mood = stationMood(state);
+  $('game').dataset.distortion = state.san < 25 ? 'severe' : state.san < 45 ? 'low' : 'none';
+  $('game').dataset.impact = String(performance.now() < impactUntil);
+  document.documentElement.dataset.reduced = String(reduced());
+  radio.setMix(stationMood(state) === 'storm' || scene?.line.pose === 'angry' || performance.now() < impactUntil);
+  $('arrival').hidden = !arrival;
+  $('objective').hidden = arrival || inScene;
+  $('inbox').hidden = arrival || inScene;
+  $('console').hidden = arrival || inScene;
+  $('handoff-open').disabled = state.phase === 'end' || arrival || inScene;
+  $('shop-open').hidden = state.stage < 1;
+  $('shop-open').disabled = state.phase === 'end' || inScene;
+  $('bag-open').disabled = arrival || inScene;
+  const skip = document.querySelector('.skip');
+  skip.href = inScene ? (scene.choice ? '#dialogue-options' : '#dialogue-next') : arrival ? '#start-shift' : '#console';
+  setText(skip, inScene ? '跳到对话' : arrival ? '跳到报到按钮' : '跳到操作台');
+  setText($('track-title'), state.result ? '本班已结束' : `${digits(state.stage + 1)} / ${chapters.length} 关`);
+  stageDots.forEach((dot, index) => {
+    dot.dataset.state = index < state.stage || state.phase === 'end' && state.result !== 'bad' ? 'complete'
+      : index === state.stage ? 'current' : 'pending';
+  });
+  setText($('archive-count'), state.known.length);
+  setText($('pending-count'), pendingSignals(state).length);
+  setText($('wallet'), `${state.coins} 星币`);
+  setText($('warnings'), `查岗失手 ${state.warnings} / 3`);
+  setMeter('water', state.water);
+  setMeter('san', state.san);
+  setMeter('stability', state.stability, stabilityLimit(state));
+  setImage($('player-image'), `${assets}portraits/rookie-${portraitPose()}.webp`);
+  setText($('objective-index'), `CH ${digits(state.stage + 1)}`);
+  setText($('objective-code'), chapter.zone);
+  setText($('stage-title'), chapter.name);
+  setText($('stage-intro'), chapter.brief ?? '');
+  $('stage-intro').hidden = !chapter.brief;
+  setText($('stage-frequency'), chapter.frequency.toFixed(3));
+  setText($('stage-count'), `${state.working.filter(key => requiredSignals(state).includes(key)).length} / ${requiredSignals(state).length} 已录`);
+  const review = chapter.review;
+  $('review-summary').hidden = !review;
+  if (review) {
+    const reviewResult = state.reviews[chapter.id];
+    const remaining = Math.max(0, Math.ceil(review.deadline - state.work));
+    setText($('review-summary'), reviewResult ? `本轮查岗 ${reviewResult.passed ? '达标' : '未达标'}`
+      : `查岗 ${Math.floor(remaining / 60)}:${digits(remaining % 60)} · 已交 ${submittedThisCycle(state)} / ${review.quota}`);
   }
-});
-systemReduced.addEventListener('change', updateMotionSetting);
-nodes.canvas.addEventListener('keydown', event => {
-  if (event.key === 'Tab') return;
-  if (event.key.toLowerCase() === 'e') onAction(currentMachine().phase === 'tune' ? 'capture' : `repair${currentMachine().currentRepair}`);
+}
+
+function openBay(index) {
+  if (!inspectBay(state, index)) return;
+  feedback = '';
+  repairLead = '';
+  flashUntil = performance.now() + 350;
+  changed();
+  $('repair-options').querySelector('button')?.focus({ preventScroll: true });
+}
+
+function doRepair(value) {
+  const part = partToRepair(state);
+  if (!part) return;
+  const result = repairStep(state, value);
+  repairLead = '';
+  feedback = {
+    wrong: part.kind === 'screw' ? '顺序错了，压板松开。按报告的顺序重新固定。' : '复测未通过，检查对应读数或插口标识。',
+    progress: part.kind === 'wire' ? '接线通路确认。' : '压板固定一处。',
+    fixed: '',
+    linked: '这一路已经接好。',
+  }[result] ?? '';
+  if (result === 'fixed') {
+    flashUntil = performance.now() + 420;
+    notice(`${part.name} · 通过复测`);
+    if (state.options.sound) playSignal('fault', 'relay');
+  }
+  changed();
+  if (result === 'fixed') {
+    ($('repair-controls').hidden ? $('dial') : $('module-row').querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
+  }
+}
+
+function renderRepair() {
+  const chapter = currentChapter(state);
+  const part = partToRepair(state);
+  const index = state.module;
+  $('module-row').replaceChildren(...chapter.repairs.map((entry, bay) => {
+    const item = button(bay < index ? `✓ ${entry.name}` : entry.name, () => openBay(bay), 'module', bay !== index);
+    item.dataset.state = bay < index ? 'complete' : bay === index ? 'current' : 'waiting';
+    return item;
+  }));
+  $('repair-button').hidden = state.openBay;
+  $('repair-report').hidden = !state.openBay;
+  if (!state.openBay || !part) return;
+  setText($('diagnosis'), part.prompt);
+  setText($('repair-feedback'), feedback);
+  const options = $('repair-options');
+  const connections = $('repair-connections');
+  connections.hidden = part.kind !== 'wire';
+  options.dataset.kind = part.kind;
+  if (part.kind === 'wire') {
+    const pins = part.steps.map(item => item.split(' → '));
+    const attached = state.connected;
+    connections.replaceChildren(...pins.map(([lead, port]) => node('span', '', attached.includes(`${lead} → ${port}`) ? `✓ ${lead} → ${port}` : `${lead} → …`)));
+    const leadRow = node('div', 'connector-row');
+    for (const [lead, port] of pins) {
+      const item = button(lead, () => { repairLead = lead; renderControls(true); }, 'subtle', attached.includes(`${lead} → ${port}`));
+      item.setAttribute('aria-pressed', String(repairLead === lead));
+      leadRow.append(item);
+    }
+    const portRow = node('div', 'connector-row');
+    for (const port of [...pins.map(([, port]) => port).reverse(), 'TEST']) {
+      const disabled = !repairLead || attached.some(value => value.endsWith(` → ${port}`));
+      portRow.append(button(port, () => doRepair(`${repairLead} → ${port}`), 'subtle', disabled));
+    }
+    options.replaceChildren(leadRow, portRow);
+  } else if (part.kind === 'screw') {
+    connections.hidden = false;
+    connections.replaceChildren(node('span', '', `已拧紧 ${state.repairStep} / ${part.steps.length}`));
+    options.replaceChildren(...['左上', '右上', '左下', '右下'].map(position =>
+      button(position, () => doRepair(position), 'subtle', part.steps.slice(0, state.repairStep).includes(position))));
+  } else {
+    const sequence = part.steps.map((_, i) => part.steps[(i + state.stage + state.module + 1) % part.steps.length]);
+    options.replaceChildren(...sequence.map(label => button(label, () => doRepair(label))));
+  }
+}
+
+const statusLabels = { search: '搜索中', locked: '窄峰已锁定', noise: '宽峰干扰', logged: '此路已捕获' };
+function renderTuning() {
+  const read = signalReading(state);
+  const dial = $('dial');
+  const position = Math.round(state.tuning * 1000);
+  if (Number(dial.value) !== position) dial.value = position;
+  const chapter = currentChapter(state);
+  const display = chapter.frequency + (machineView(state).tuning - chapter.carriers[0].position) * .22;
+  setText($('dial-reading'), `${display.toFixed(3)} MHz`);
+  setText($('signal-label'), `${statusLabels[read.status]} · ${Math.round(read.strength * 100)}%`);
+  setText($('capture-button'), state.lock ? '取消锁定' : '捕获信号');
+  $('capture-button').disabled = !state.lock && !['locked', 'noise'].includes(read.status);
+  setText($('phase-status'), state.lock
+    ? `稳频 ${state.lock.progress.toFixed(1)} / ${state.lock.seconds.toFixed(1)} s`
+    : state.recovery ? '补录频段' : `${state.working.filter(key => requiredSignals(state).includes(key)).length} / ${requiredSignals(state).length} 路`);
+  setText($('control-copy'), state.lock ? '跟住窄峰，直到这次录音完成。'
+    : state.recovery ? '对准这段回放中的窄峰。录好后回到原波段。'
+      : '调谐对准窄峰后按捕获，保持锁定。宽峰是干扰。');
+  $('work-progress').value = machineView(state).progress * 100;
+}
+
+function renderChoices(actions, chapter) {
+  if (chapter.choice === 'leak') {
+    setText($('control-copy'), '冷却液正漫向接收机。你要先护住电路，还是先补水？');
+    actions.append(button('先救机器 · 含水量 −12', () => choose('protect'), 'primary'),
+      button('先补水 · 稳定度 −30', () => choose('drink')));
+  } else if (state.stage === 7) {
+    const possible = canAttemptStrange(state);
+    setText($('control-copy'), possible ? '解码器与稳频条件齐备，可以尝试跟踪漂移的奇异窄峰。'
+      : '奇异波段需要解码器、镀金旋钮或散热涡轮，以及至少 72% 稳定度。');
+    actions.append(button('尝试奇异波段', () => choose('attempt'), 'primary', !possible),
+      button('只录常规信号', () => choose('skip')), button('补找数字线索', showRecovery));
+  } else if (state.stage === 9) {
+    const submitted = amountSubmitted(state);
+    setText($('control-copy'), submitted < normalQuota
+      ? `终播至少需要交齐 ${normalQuota} 条常规底片。已交 ${submitted} 条。` : '总闸已就位。可以发送终极广播，也可以输入隐藏波段。');
+    actions.append(button('开始终极广播', () => choose('broadcast'), 'primary', submitted < normalQuota),
+      button('输入隐藏波段', showCode), button('交剩余底片', showHandoff, 'subtle', !pendingSignals(state).length));
+  }
+}
+
+function renderControls(force = false) {
+  const chapter = currentChapter(state);
+  const signature = JSON.stringify([state.phase, state.stage, state.module, state.openBay, state.repairStep, feedback,
+    repairLead, state.recovery, state.deep, state.capturedStrange, state.clues.length, state.working.length, state.submitted.length,
+    state.reviews[chapter.id], state.stability >= 72, state.owned.length, state.result, state.queue.length]);
+  if (state.phase === 'tune') renderTuning();
+
+  if (signature === lastDraw && !force) return;
+  lastDraw = signature;
+  $('repair-controls').hidden = state.phase !== 'repair';
+  if (state.phase !== 'repair') $('repair-report').hidden = true;
+  $('tune-controls').hidden = state.phase !== 'tune';
+  const actions = $('task-actions');
+  actions.replaceChildren();
+  const names = { arrival: '第七观测站', repair: '接收机检修', tune: '频率捕获', choice: '值班决定', ready: '收工简报', end: '值班结束' };
+  setText($('phase-label'), names[state.phase]);
+  if (state.phase !== 'tune') {
+    setText($('phase-status'), state.phase === 'repair' ? `${state.module} / ${chapter.repairs.length}` : '');
+    $('work-progress').value = state.phase === 'repair' ? state.module / chapter.repairs.length * 100 : 0;
+  }
+  if (state.phase === 'repair') {
+    setText($('control-copy'), state.openBay ? `${partToRepair(state).name} · 检修记录` : '打开亮起的检修仓，按报告操作。');
+    renderRepair();
+  } else if (state.phase === 'choice') {
+    renderChoices(actions, chapter);
+  } else if (state.phase === 'tune') {
+    if (state.recovery) actions.append(button('返回主波段', () => { cancelRecovery(state); changed(); }));
+    else {
+      if (state.stage === 7) {
+        if (state.clues.length < numberNotes.length) actions.append(button('补找数字线索', showRecovery));
+        if (state.deep === 'attempt' && !state.capturedStrange) actions.append(button('改录常规信号', () => { useOrdinaryBand(state); changed(); }));
+      }
+      const review = chapter.review;
+      if (review && !state.reviews[chapter.id] && submittedThisCycle(state) >= review.quota) {
+        actions.append(button('请羽啾核对回执', () => { requestedReview(state); changed(); }));
+      }
+      if (tuneComplete(state)) {
+        actions.append(button('交信号给前辈', showHandoff, 'subtle', !pendingSignals(state).length),
+          button(state.stage === 9 ? '准备终极广播' : '收起本关频段', () => {
+            if (completeChapter(state)) changed();
+          }, 'primary', !canCloseChapter(state)));
+      }
+    }
+  } else if (state.phase === 'end') {
+    setText($('control-copy'), `已抵达「${outcomes[state.result]?.name ?? '值班结束'}」。`);
+    actions.append(button('回看结局', () => { reopenEnding(state); changed(); }), button('开始下一班', confirmRestart, 'primary'));
+  }
+}
+
+function renderInbox() {
+  const count = Object.keys(state.records).length;
+  const ids = Object.keys(state.records).slice(-3).reverse();
+  const signature = ids.join('|') + ':' + state.submitted.length;
+  if ($('inbox-list').dataset.last === signature) return;
+  $('inbox-list').dataset.last = signature;
+  $('inbox-list').replaceChildren(...(count ? ids.map(key => {
+    const item = node('li');
+    const control = button('', () => showRecord(key), 'inbox-record');
+    control.append(node('small', '', state.submitted.includes(key) ? '已验收' : '待交接'), node('b', '', recordByKey(key).title));
+    item.append(control);
+    return item;
+  }) : [node('li', 'inbox-empty', '接收盘暂无底片')]));
+}
+
+function render() {
+  const scene = currentScene(state);
+  renderNarrative(scene);
+  renderHud(scene);
+  renderControls();
+  renderInbox();
+}
+
+function updateFrame(project) {
+  const marker = $('marker');
+  if ($('modal').open || state.queue.length) { marker.hidden = true; return; }
+  const view = machineView(state);
+  const action = state.phase === 'repair' && !state.openBay ? `repair${view.currentRepair}`
+    : state.phase === 'tune' ? view.locked && !state.lock ? 'capture' : 'tune' : null;
+  const position = action ? project(action) : null;
+  marker.hidden = !position;
+  if (!position) return;
+  const from = $('world').getBoundingClientRect();
+  const canvas = $('game').getBoundingClientRect();
+  marker.style.left = `${position.x + from.left - canvas.left}px`;
+  marker.style.top = `${position.y + from.top - canvas.top}px`;
+  setText($('marker-copy'), action.startsWith('repair') ? partToRepair(state).name : action === 'capture' ? '捕获' : '调谐');
+}
+
+function actionFromWorld(action) {
+  if ($('modal').open) return;
+  if (action === 'side-radio') { radio.show(true); return; }
+  if (state.queue.length) return;
+  if (action === 'mentor') showHandoff();
+  else if (action === 'tech' && state.stage > 0) showShop();
+  else if (action.startsWith('repair')) openBay(Number(action.slice(-1)));
+  else if (action === 'capture') takeSignal();
+  else if (action === 'tune') turn(state.tuning + (state.tuning > .975 ? -.022 : .022));
+}
+
+function turn(value) {
+  if ($('modal').open || !tuneDial(state, value)) return;
+  renderTuning();
+}
+
+function takeSignal() {
+  if ($('modal').open) return;
+  const response = startCapture(state);
+  if (response === 'tracking') {
+    flashUntil = performance.now() + 500;
+    if (state.options.sound) playSignal('observation', 'tracking');
+  } else if (response === 'noise' && performance.now() - lastInterference > 1800) {
+    lastInterference = performance.now();
+    if (state.options.sound) playSignal('fault', 'interference');
+    showInterference();
+  } else if (response === 'unstable') notice('机器状态不足，请恢复稳定度再试。');
+  changed();
+}
+
+function choose(choice) {
+  if (!chooseEvent(state, choice)) return;
+  changed();
+}
+
+function makeDialog(kicker, title, build, kind) {
+  const dialog = $('modal');
+  const fresh = !dialog.open;
+  const fragment = $('modal-template').content.cloneNode(true);
+  const content = fragment.querySelector('#modal-body');
+  setText(fragment.querySelector('#modal-kicker'), kicker);
+  setText(fragment.querySelector('#modal-title'), title);
+  build(content);
+  if (fresh) modalTrigger = document.activeElement;
+  $('modal-content').replaceChildren(fragment);
+  modalKind = kind;
+  if (fresh) dialog.showModal();
+  dialog.scrollTop = 0;
+  $('modal-title').focus({ preventScroll: true });
+}
+
+function closeModal() {
+  if ($('modal').open) $('modal').close();
+}
+$('modal').addEventListener('close', () => {
+  modalKind = '';
+  lastTick = performance.now();
+  const scene = currentScene(state);
+  if (scene) (scene.choice ? $('dialogue-options').firstElementChild : $('dialogue-next'))?.focus({ preventScroll: true });
+  else if (modalTrigger?.isConnected && !modalTrigger.disabled) modalTrigger.focus({ preventScroll: true });
 });
 
+function addText(body, copy) { body.append(node('p', '', copy)); }
+function art(body, name, alt = '') {
+  const image = node('img', 'modal-art');
+  image.src = `${assets}${name}.webp`;
+  image.alt = alt;
+  body.append(image);
+}
+function addList(body, title, items) {
+  body.append(node('h3', 'archive-header', title));
+  const list = node('div', 'campaign-list');
+  list.append(...items);
+  body.append(list);
+}
+function itemRow(title, detail, action) {
+  if (action && ['开启', '关闭', '购买', '使用'].includes(action.textContent)) {
+    action.setAttribute('aria-label', `${action.textContent}${title.replace(/ · .*$/, '').replace(/ × .*$/, '')}`);
+  }
+  const item = node('div', 'campaign-row');
+  const copy = node('div');
+  copy.append(node('strong', '', title), node('span', '', detail));
+  item.append(copy);
+  if (action) item.append(action);
+  return item;
+}
+
+function showHandoff() {
+  if (currentScene(state) || ['arrival', 'end'].includes(state.phase)) return;
+  makeDialog('RX–07 / 验收台', '交信号给西装前辈', body => {
+    const pending = pendingSignals(state);
+    const multiplier = has(state, 'antenna') ? ' · 增幅天线 +30%' : '';
+    addText(body, `本轮已交 ${submittedThisCycle(state)} 条有效底片 · 共交 ${amountSubmitted(state)} 条${multiplier}`);
+    if (!pending.length) addText(body, '前辈把空验收袋推回来。录好新的底片再找他。');
+    else addList(body, '待验收', pending.map(key => itemRow(recordByKey(key).title,
+      state.records[key] === 'perfect' ? '精准录制' : '稳定录制', button('交这一条', () => handoff([key])))));
+    body.append(button('交全部底片', () => handoff(pending), 'primary', !pending.length));
+  }, 'handoff');
+}
+
+function handoff(keys) {
+  const result = submitSignals(state, keys);
+  if (!result.accepted) return;
+  notice(`前辈已验收 ${result.accepted} 条 · +${result.paid} 星币`);
+  changed(true);
+}
+
+function showShop() {
+  if (state.stage < 1 || state.phase === 'end' || currentScene(state)) return;
+  makeDialog('蓝色猫的百货摊', '技术猫商店', body => {
+    addText(body, `${state.coins} 星币 · 限量改装已买 ${state.owned.length} / ${gear.length}`);
+    addList(body, '常驻补给', supplies.map(item => itemRow(`${item.name} · ${item.price} 星币`,
+      `${item.effect} ${item.flavor}`, button('购买', () => buyItem(item.id), 'subtle', state.coins < item.price))));
+    addList(body, '限量改装', gear.map(item => {
+      const owned = has(state, item.id);
+      const locked = state.stage + 1 < item.chapter;
+      const copy = owned ? 'SOLD OUT' : locked ? `第 ${item.chapter} 关解锁` : '购买';
+      return itemRow(`${item.name} · ${item.price} 星币`, `${item.effect} ${item.flavor}`,
+        button(copy, () => buyItem(item.id), 'subtle', owned || locked || state.coins < item.price));
+    }));
+  }, 'shop');
+}
+function buyItem(id) {
+  if (!buy(state, id)) return;
+  changed(true);
+}
+
+function showBag() {
+  makeDialog('RX–07 / 随身行囊', '补给与纸条', body => {
+    const inventory = [...supplies, drops[0]].filter(item => state.stock[item.id]);
+    if (inventory.length) addList(body, '随身补给', inventory.map(item =>
+      itemRow(`${item.name} × ${state.stock[item.id]}`, item.flavor ?? item.effect,
+        button('使用', () => { if (useItem(state, item.id)) changed(true); }, 'subtle', state.phase === 'end'))));
+    else addText(body, '随身补给用完了。');
+    addList(body, '神秘数字纸条', numberNotes.map(note =>
+      itemRow(note.source, state.clues.includes(note.id) ? `${note.code} · ${note.clue}` : '尚未录到')));
+    if (state.notebook) {
+      addList(body, '调频笔记', [itemRow('奇异信号特征图谱',
+        '低底噪间有两段错拍。第八关见到漂动的窄峰时，用解码器保住原始触发点与尾段。纸角 0417。')]);
+    }
+    if (state.owned.length) addList(body, '已安装改装', gear.filter(item => has(state, item.id)).map(item => itemRow(item.name, item.effect)));
+  }, 'bag');
+}
+
+function showRecovery() {
+  makeDialog('CH 08 / 原频回听', '查漏补录', body => {
+    const missing = numberNotes.filter(note => !state.clues.includes(note.id));
+    if (!missing.length) addText(body, '四张纸条已收齐。');
+    else addList(body, '尚未收集', missing.map(note => itemRow(note.source, note.clue, button('切回该频段', () => {
+      if (!beginRecovery(state, note.id)) return;
+      closeModal();
+      changed();
+    }))));
+  }, 'recovery');
+}
+
+function showCode() {
+  makeDialog('CH 10 / 加密频段', '输入隐藏波段', body => {
+    addText(body, `已收到 ${state.clues.length} / ${numberNotes.length} 张纸条。按来源先后输入，保留开头的零。`);
+    if (state.clues.length !== numberNotes.length) return;
+    art(body, 'code', '接收机的加密波段界面');
+    const form = node('form', 'band-form');
+    const label = node('label', '', '四组波段数字');
+    const field = node('input');
+    field.setAttribute('inputmode', 'numeric');
+    field.setAttribute('autocomplete', 'off');
+    field.setAttribute('maxlength', '20');
+    field.id = 'code-field';
+    label.htmlFor = field.id;
+    const submit = node('button', 'primary', '试播');
+    submit.type = 'submit';
+    const failure = node('p', 'repair-feedback');
+    failure.setAttribute('role', 'status');
+    form.append(label, field, submit, failure);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!enterHiddenBand(state, field.value)) {
+        setText(failure, '没有回音。核对四张纸条的顺序和前导零。');
+        return;
+      }
+      closeModal();
+      changed();
+    });
+    body.append(form);
+  }, 'code');
+}
+
+function showInterference() {
+  makeDialog('RX–07 / 未识别宽峰', '宇宙串台', body => {
+    art(body, 'glitch', '接收机意外串台');
+    addText(body, '「您的重力场外送即将到达管道顶端。」杂波太宽，验收台不会把它计入有效底片。');
+    body.append(button('回接收台', closeModal, 'primary'));
+  }, 'glitch');
+}
+
+function showRecord(key) {
+  const record = recordByKey(key);
+  if (!record) return;
+  makeDialog(`CH ${digits(record.stage + 1)} / 接收底片`, record.title, body => {
+    addText(body, record.text);
+    if (record.clue) addText(body, '这段里的数字已夹进随身纸条。');
+    body.append(button('试听电波', async () => { if (await enableAudio()) playSignal(record.san ? 'mystery' : 'observation', key); }),
+      button('返回档案', showArchive));
+  }, 'record');
+}
+function showArchive() {
+  makeDialog('RX–07 / 观测档案', '信号档案', body => {
+    addText(body, `已记入 ${state.known.length} / ${allCampaignRecords.length} 条信号 · ${state.discovered.length} / ${Object.keys(outcomes).length} 个结局`);
+    const controls = node('div', 'task-actions');
+    controls.append(button('结局图鉴', showEndings), button('演出图鉴', showGallery), button('副电台切片', showRadioClips));
+    if (getLegacy().length) controls.append(button('上一版观测档案', showLegacy));
+    body.append(controls);
+    for (const [stage, chapter] of chapters.entries()) {
+      const records = allCampaignRecords.filter(record => record.stage === stage && state.known.includes(record.key));
+      if (records.length) addList(body, `${digits(stage + 1)} · ${chapter.name}`, records.map(record =>
+        itemRow(record.title, state.submitted.includes(record.key) ? '本班已验收' : '已收录', button('查看底片', () => showRecord(record.key)))));
+    }
+  }, 'archive');
+}
+
+function showRadioClips() {
+  makeDialog('RX–B / 广播图鉴', '副电台切片', body => {
+    const opened = clips.filter(clip => state.heardRadio.includes(clip.id));
+    addText(body, `已捕获 ${opened.length} / ${clips.length} 段直播切片。听到一次后会记录在这里。`);
+    if (opened.length) addList(body, '已收藏频率', opened.map(clip => {
+      const link = node('a', 'subtle radio-source-link', '原始出处 ↗');
+      link.href = clip.source;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      return itemRow(`FM ${(Number(clip.frequency) / 10).toFixed(1)} · ${clip.title}`, clip.description, link);
+    }));
+    body.append(button('打开副电台', () => { closeModal(); radio.show(true); }), button('返回档案', showArchive));
+  }, 'radio-gallery');
+}
+function getLegacy() {
+  try {
+    const raw = localStorage.getItem(saveKey) ?? localStorage.getItem(legacySaveKey);
+    return restoreSave(raw).archive;
+  } catch { return []; }
+}
+function showLegacy() {
+  const known = new Set(getLegacy());
+  makeDialog('上一版 / 长夜频率', '旧观测档案', body => {
+    addText(body, `共保留 ${known.size} 条旧底片。`);
+    for (const chapter of oldChapters) {
+      const records = chapter.records.filter(record => known.has(record.id));
+      if (records.length) addList(body, chapter.name, records.map(record => itemRow(record.title, record.text)));
+    }
+    body.append(button('返回本班档案', showArchive));
+  }, 'legacy');
+}
+function showEndings() {
+  makeDialog('RX–07 / 结局', '结局图鉴', body => {
+    addList(body, '四种结局', Object.entries(outcomes).map(([id, ending]) => {
+      const known = state.discovered.includes(id);
+      return itemRow(known ? ending.name : `${ending.kind} · 未解锁`, known ? '已抵达' : '等下一班发掘',
+        known ? button('回看', () => showEndingPage(ending)) : null);
+    }));
+    body.append(button('返回信号档案', showArchive), button('重开值班', confirmRestart));
+  }, 'endings');
+}
+function showEndingPage(ending) {
+  makeDialog(ending.kind, ending.name, body => {
+    for (const name of ending.art) art(body, name, ending.name);
+    for (const line of ending.lines) addText(body, `${characters[line.speaker].name}：${line.text}`);
+    body.append(button('返回结局图鉴', showEndings));
+  }, 'ending');
+}
+function showGallery() {
+  makeDialog('RX–07 / 观测图鉴', '演出图鉴', body => {
+    addText(body, `已解锁 ${state.gallery.length} / ${galleryNames.length}`);
+    const grid = node('div', 'campaign-gallery');
+    for (const name of state.gallery) art(grid, name);
+    body.append(grid, button('返回信号档案', showArchive));
+  }, 'gallery');
+}
+
+function confirmRestart() {
+  makeDialog('RX–07 / 交班', '重开值班？', body => {
+    addText(body, '将从入职重新开始，信号图鉴和已解锁结局可继续查看。');
+    body.append(button('继续本班', closeModal),
+      button('确认重开', () => {
+        state = newShift(state);
+        camera = 'station';
+        closeModal();
+        changed();
+      }, 'primary'));
+  }, 'restart');
+}
+
+function showSettings() {
+  makeDialog('RX–07 / SETTINGS', '值班设置', body => {
+    addText(body, '对话、菜单和离开页面期间暂停生存计时。进度保存在此浏览器。');
+    addList(body, '播放与显示', [
+      itemRow('电波音效', '捕获提示、异常电波与试听使用合成音。', button(state.options.sound ? '关闭' : '开启', async () => {
+        state.options.sound = !state.options.sound;
+        if (state.options.sound) {
+          state.options.sound = await enableAudio();
+          if (state.options.sound) playSignal('observation', 'test');
+        } else silenceAudio();
+        changed();
+        showSettings();
+      })),
+      itemRow('减少动效', '平滑调谐指针与警报演出。', button(state.options.reduced ? '关闭' : '开启', () => {
+        state.options.reduced = !state.options.reduced;
+        changed();
+        showSettings();
+      })),
+    ]);
+    addText(body, '羽啾 chu2u 非官方同人游戏 · 免费游玩');
+    body.append(button('重开值班', confirmRestart));
+  }, 'settings');
+}
+
+function stopTransition() {
+  clearTimeout(stageTimer);
+  $('station-transition').dataset.state = 'idle';
+}
+function showTransition(index) {
+  if (reduced() || !active) return;
+  stopTransition();
+  const wrapper = $('station-transition');
+  wrapper.dataset.motion = 'switch';
+  setText($('transition-mode'), 'connect');
+  setText($('transition-title'), `CH ${digits(index + 1)}`);
+  setText($('transition-detail'), chapters[index].name);
+  wrapper.dataset.state = 'playing';
+  stageTimer = setTimeout(stopTransition, 760);
+}
+function booted() {
+  if ($('station-transition').dataset.motion !== 'boot') return;
+  stopTransition();
+}
+
+function tick() {
+  const now = performance.now();
+  const seconds = Math.min(.25, (now - lastTick) / 1000);
+  lastTick = now;
+  if (!active) return;
+  if (state.san < 39 && !state.queue.length && !$('modal').open && now >= nextWhisper && state.options.sound) {
+    playCue('whisper');
+    nextWhisper = now + 10500;
+  }
+  if (!$('modal').open) observeTime(state, seconds);
+  const total = Object.keys(state.records).length;
+  if (total > lastRecordTotal) {
+    flashUntil = now + 400;
+    const record = recordByKey(Object.keys(state.records).at(-1));
+    notice(`底片已录 · ${record.title}`);
+    if (state.options.sound) playSignal(record.san ? 'mystery' : 'observation', record.key);
+    save();
+  }
+  lastRecordTotal = total;
+  if (state.warnings > lastWarning) {
+    impactUntil = now + 820;
+    if (state.options.sound) playSignal('fault', 'review');
+    save();
+  }
+  lastWarning = state.warnings;
+  if (lastStatus !== state.events.join('|')) {
+    lastStatus = state.events.join('|');
+    if (state.events.at(-1) === 'lost') notice('波形滑出锁定区。重新对准后再试。');
+  }
+  if (state.stage !== lastChapter) {
+    lastChapter = state.stage;
+    camera = 'station';
+    showTransition(state.stage);
+    save();
+  }
+  render();
+  if (now - lastWrite > 1800 && state.phase !== 'arrival') save();
+}
+
+$('archive-open').addEventListener('click', showArchive);
+$('settings-open').addEventListener('click', showSettings);
+$('shop-open').addEventListener('click', showShop);
+$('bag-open').addEventListener('click', showBag);
+$('handoff-open').addEventListener('click', showHandoff);
+$('start-shift').addEventListener('click', () => { if (startShift(state)) changed(); });
+$('dialogue-next').addEventListener('click', () => {
+  if (!continueScene(state)) return;
+  feedback = '';
+  repairLead = '';
+  changed();
+  if (!$('dialogue').hidden) return;
+  $('console').focus({ preventScroll: true });
+});
+$('repair-button').addEventListener('click', () => openBay(state.module));
+$('view-button').addEventListener('click', changeCamera);
+$('dial').addEventListener('input', event => turn(Number(event.currentTarget.value) / 1000));
+$('capture-button').addEventListener('click', takeSignal);
+$('world').addEventListener('keydown', event => {
+  if (event.key.toLowerCase() === 'e') actionFromWorld(state.phase === 'repair' ? `repair${state.module}` : 'capture');
+});
+$('dialogue-portrait').addEventListener('error', event => { event.currentTarget.hidden = true; });
+$('scene-image').addEventListener('error', () => { $('scene-art').hidden = true; });
+$('player-image').addEventListener('error', event => {
+  const image = event.currentTarget;
+  if (!image.src.endsWith('orb-cats.webp')) image.src = `${import.meta.env.BASE_URL}assets/orb-cats.webp`;
+});
+document.addEventListener('click', () => { if (state.options.sound) void enableAudio(); }, { capture: true, once: true });
+motionPreference.addEventListener('change', render);
 render();
-if (allowMotion()) motionTimer = setTimeout(finishBoot, 2200);
+stageTimer = setTimeout(booted, 1500);
 try {
   world = createWorld({
-    canvas: nodes.canvas,
-    getFrame: () => ({ machine: currentMachine(), tutorial: tutorialStep, camera, ending: worldEnding, reduced: state.reduced || systemReduced.matches }),
-    onAction,
-    onTurn: delta => tune((tutorialStep < 0 ? state.tuning : practice.tuning) + delta),
-    onProjected: sceneMarker,
-    onReady: finishBoot,
+    canvas: $('world'),
+    getFrame: () => {
+      const scene = currentScene(state);
+      return {
+        machine: { ...machineView(state), flash: performance.now() < flashUntil },
+        tutorial: state.phase === 'arrival' ? 0 : -1, camera, reduced: reduced(),
+        actor: scene?.line.speaker ?? null, pose: scene?.line.pose ?? null, station: stationMood(state),
+        san: state.san, impact: performance.now() < impactUntil, ending: state.result, golden: state.clearance,
+        radioOn: radio.powered(), radioFrequency: radio.frequency(),
+      };
+    },
+    onAction: actionFromWorld,
+    onTurn: delta => turn(state.tuning + delta * turnRate(state)),
+    onProjected: updateFrame, onReady: booted,
     onError: recovered => { $('webgl-note').hidden = Boolean(recovered); },
   });
 } catch (error) {
   $('webgl-note').hidden = false;
   console.error('WebGL 初始化失败', error);
-  finishBoot();
+  booted();
 }
-step(true);
-if (state.phase === 'story' && activeStage(state).decision && !nodes.modal.open) showChoice();
-if (!storageAvailable) notify('当前浏览器无法保存进度。');
-setInterval(() => { if (!document.hidden) step(); }, 160);
+setInterval(tick, 125);

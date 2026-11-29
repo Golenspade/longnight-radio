@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { createCat } from './cat.mjs';
 import { createMachine } from './machine.mjs';
+import { createStationCast, makePaperCat } from './scene-cast.mjs';
 
 const PALETTE = [0xd4da7b, 0xa2d9e5, 0xc6d48e, 0xf3bc9b, 0x91e1cb, 0xc9a5fb, 0x9ddaff, 0xf2b0d1, 0xb7e5a6, 0xffd3a3];
 const TAU = Math.PI * 2;
 const degrees = angle => angle * Math.PI / 180;
 const night = 0x243744;
+const mood = {
+  dark: { sky: 0x646d85, fog: 0x323643, light: 1.10, key: 1.29, blue: 1.17, fill: 5.9, grid: .36, dust: .66 },
+  normal: { sky: 0xffffff, fog: 0x435877, light: 2.0, key: 2.4, blue: 2.1, fill: 11, grid: .61, dust: .37 },
+  storm: { sky: 0xb54d81, fog: 0x6b355e, light: 1.36, key: 2.18, blue: 1.88, fill: 11, grid: .55, dust: .62 },
+};
 
 function material(color, settings = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: .72, metalness: .17, ...settings });
@@ -76,6 +82,84 @@ function softDisc(parent, color, x, y, z, width, opacity) {
   return disc;
 }
 
+function buildSideRadio(scene) {
+  const rig = new THREE.Group();
+  rig.name = '副电台 · RX-B';
+  scene.add(rig);
+  const charcoal = material(0x263037);
+  const aqua = material(0x73999c, { metalness: .18 });
+  const cream = material(0xe4dfb9);
+  const steel = material(0xaabbb7, { roughness: .46, metalness: .35 });
+  const walnut = material(0x77665b);
+  const blackGlass = material(0x263b3d, { roughness: .39 });
+  const lamp = glow(0x414b40);
+
+  const stand = box(rig, charcoal, 0, .196, 0, .432, .380, .356);
+  const radio = new THREE.Group();
+  rig.add(radio);
+  box(radio, walnut, 0, .391, 0, .810, .066, .548);
+  box(radio, steel, 0, .414, .004, .754, .022, .516);
+  box(radio, aqua, 0, .584, 0, .766, .321, .317);
+  box(radio, charcoal, 0, .444, .011, .736, .039, .313);
+  box(radio, cream, 0, .615, .161, .724, .211, .028);
+  box(radio, charcoal, -.193, .611, .181, .28, .175, .018);
+  for (let i = 0; i < 9; i += 1) {
+    const y = .542 + i * .0176;
+    box(radio, blackGlass, -.194, y, .194, .233, .009, .009);
+  }
+  for (const x of [-.326, .327]) {
+    for (const y of [.531, .704]) {
+      shape(radio, new THREE.SphereGeometry(.010, 8, 7), steel, x, y, .181).scale.z = .46;
+    }
+  }
+  box(radio, charcoal, .062, .657, .176, .201, .070, .024);
+  shape(radio, new THREE.CylinderGeometry(.052, .052, .017, 20), charcoal, .248, .591, .186).rotation.x = Math.PI / 2;
+  shape(radio, new THREE.CylinderGeometry(.043, .043, .028, 20), steel, .248, .591, .201).rotation.x = Math.PI / 2;
+  box(radio, charcoal, .248, .614, .217, .008, .021, .004);
+  shape(radio, new THREE.SphereGeometry(.015, 12, 8), lamp, .094, .555, .197).scale.z = .41;
+  for (const x of [.004, .042]) box(radio, aqua, x, .556, .194, .022, .036, .013);
+  tube(radio, cream, [[-.175, .716, -.001], [-.150, .815, -.001], [.123, .825, -.006], [.164, .722, -.012]], .011);
+  box(radio, charcoal, .282, .744, -.075, .049, .041, .048);
+  tube(radio, steel, [[.277, .739, -.074], [.310, .849, -.146], [.383, 1.068, -.264], [.422, 1.166, -.326]], .009);
+  shape(radio, new THREE.SphereGeometry(.017, 11, 8), steel, .422, 1.166, -.326);
+  const screen = document.createElement('canvas');
+  screen.width = 224;
+  screen.height = 76;
+  const context = screen.getContext('2d');
+  const texture = new THREE.CanvasTexture(screen);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  shape(radio, new THREE.PlaneGeometry(.175, .058), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }), .062, .657, .190);
+  textPlane(radio, { text: 'RX-B', subtext: 'SIDE RADIO', x: .084, y: .610, z: .192,
+    width: .149, height: .043, color: '#38484b' });
+
+  const hit = box(radio, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), 0, .635, .065, .805, .461, .504);
+  hit.userData.action = 'side-radio';
+  hit.name = 'side-radio';
+  let signature;
+  function update(mobile, on, frequency) {
+    rig.position.set(mobile ? 1.65 : 2.77, mobile ? -.018 : -.093, mobile ? .97 : 1.12);
+    rig.scale.setScalar(mobile ? .71 : 1);
+    const rise = mobile ? 2.04 : 0;
+    radio.position.y = rise;
+    stand.position.y = .196 + rise / 2;
+    stand.scale.y = 1 + rise / .38;
+    rig.rotation.y = mobile ? -.01 : .19;
+    const digits = frequency == null || frequency === '' ? '— — —' : String(frequency).slice(0, 10);
+    const next = on ? digits : 'STANDBY';
+    if (signature === next) return;
+    signature = next;
+    lamp.color.setHex(on ? 0xade6c1 : 0x414b40);
+    context.fillStyle = on ? '#32514a' : '#273236';
+    context.fillRect(0, 0, screen.width, screen.height);
+    context.textAlign = 'center';
+    context.font = 'bold 41px monospace';
+    context.fillStyle = on ? '#d3f3c5' : '#899e91';
+    context.fillText(next, screen.width / 2, 53, screen.width - 18);
+    texture.needsUpdate = true;
+  }
+  return { hit, update };
+}
+
 function buildRoom(scene) {
   const room = new THREE.Group();
   scene.add(room);
@@ -96,7 +180,6 @@ function buildRoom(scene) {
   const artwork = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/observatory-sky.webp`, map => {
     map.colorSpace = THREE.SRGBColorSpace;
     skyMaterial.map = map;
-    skyMaterial.color.set(0xffffff);
     skyMaterial.needsUpdate = true;
   }, undefined, () => { skyMaterial.color.set(0x252b69); });
   artwork.anisotropy = 4;
@@ -262,7 +345,83 @@ function buildRoom(scene) {
     color: 0xaadfff, size: .027, transparent: true, opacity: .37, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   room.add(stars);
-  return { orbit, satellite, stars, mat, charts, chartMaterial };
+
+  const alarm = new THREE.Group();
+  room.add(alarm);
+  const alarmPaint = glow(0xff6e76, .92);
+  alarmPaint.depthWrite = false;
+  for (const x of [-6.8, -2.5, 2.5, 6.8]) {
+    box(alarm, dark, x, 4.105, -4.185, 1.01, .116, .125);
+    box(alarm, alarmPaint, x, 4.107, -4.109, .93, .045, .025);
+    box(alarm, glow(0xffa998, .73), x, 4.104, -4.092, .38, .016, .012);
+  }
+  textPlane(alarm, { text: 'MAGSTORM', subtext: 'OBSERVATORY / ALERT', x: 2.90, y: 3.55, z: -4.60,
+    width: 2.2, height: .60, color: '#ffaebd', background: '#2d1b37df' });
+  const arc = new THREE.Group();
+  alarm.add(arc);
+  const arcPaint = glow(0xff7ca9, .30);
+  arcPaint.blending = THREE.AdditiveBlending;
+  arcPaint.depthWrite = false;
+  for (let i = 0; i < 7; i += 1) {
+    const wave = [];
+    for (let j = 0; j <= 24; j += 1) {
+      const x = -16 + j * 1.34;
+      const y = 1.9 + i * .41 + .029 * x * x + Math.sin(j / 2.3 + i * .44) * .23;
+      wave.push([x, y, -11 - i * .055]);
+    }
+    tube(arc, arcPaint, wave, i % 3 ? .012 : .021);
+  }
+
+  const ghosts = new THREE.Group();
+  room.add(ghosts);
+  const ghostPaint = glow(0xebbee9, .26);
+  ghostPaint.depthWrite = false;
+  for (const [x, y, z, angle, scale] of [[-4.65, 2.14, -1.65, .19, 1.12], [-5.52, 1.60, -1.22, -.20, .82], [3.04, 2.30, -3.33, -.15, 1.24]]) {
+    const sheet = makePaperCat(ghosts, ghostPaint);
+    sheet.position.set(x, y, z);
+    sheet.rotation.z = angle;
+    sheet.scale.set(scale, scale * .89, scale);
+  }
+
+  const impact = new THREE.Group();
+  room.add(impact);
+  const burstPaint = glow(0xffbc73, .83);
+  burstPaint.depthWrite = false;
+  const burst = new THREE.Shape();
+  for (let i = 0; i < 24; i += 1) {
+    const radius = i % 2 ? .40 : i % 3 ? .64 : .78;
+    const angle = i / 24 * TAU;
+    const x = radius * Math.cos(angle);
+    const y = radius * Math.sin(angle);
+    if (i === 0) burst.moveTo(x, y);
+    else burst.lineTo(x, y);
+  }
+  burst.closePath();
+  shape(impact, new THREE.ShapeGeometry(burst), burstPaint, 0, 0, 0);
+  textPlane(impact, { text: '!', subtext: '', x: .28, y: -.18, z: .036, width: 2.75, height: .8, color: '#6c332b' });
+
+  const cafe = new THREE.Group();
+  cafe.position.set(-3.78, -.09, -.20);
+  room.add(cafe);
+  const wood = material(0xae754e);
+  const mug = material(0xeecf92, { roughness: .43 });
+  shape(cafe, new THREE.CylinderGeometry(.83, .85, .14, 32), wood, 0, .95, 0);
+  shape(cafe, new THREE.CylinderGeometry(.13, .19, .91, 16), dark, 0, .45, 0);
+  for (const x of [-.30, .26]) {
+    shape(cafe, new THREE.CylinderGeometry(.11, .087, .21, 18), mug, x, 1.10, .23);
+    shape(cafe, new THREE.CircleGeometry(.091, 18), wood, x, 1.205, .23).rotation.x = -Math.PI / 2;
+    ring(cafe, mug, x + .108, 1.11, .23, .056, .018);
+  }
+  shape(cafe, new THREE.CylinderGeometry(.143, .11, .24, 12), material(0x9c7687), 0, 1.13, -.31);
+  for (let i = 0; i < 6; i += 1) {
+    const angle = i * Math.PI / 3;
+    const leaf = shape(cafe, new THREE.SphereGeometry(1, 9, 7), material(i % 2 ? 0x84ad68 : 0x587853),
+      .079 * Math.sin(angle), 1.40 + .046 * Math.sin(i), -.31 + .078 * Math.cos(angle));
+    leaf.scale.set(.056, .178, .038);
+    leaf.rotation.set(.32 * Math.cos(angle), angle, .40 * Math.sin(angle));
+  }
+  return { orbit, satellite, stars, mat, charts, chartMaterial, skyMaterial, grid, alarm, alarmPaint, arc,
+    ghosts, ghostPaint, impact, burstPaint, cafe };
 }
 
 export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, onReady, onError }) {
@@ -289,22 +448,32 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   scene.add(key, blue, fill);
 
   const room = buildRoom(scene);
+  const sideRadio = buildSideRadio(scene);
   const machine = createMachine();
   machine.group.position.set(.20, .19, -.15);
   scene.add(machine.group);
   const cat = createCat({ reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches });
   cat.group.position.set(-5, -.09, 1.42);
   scene.add(cat.group);
+  const castStage = new THREE.Group();
+  scene.add(castStage);
+  const cast = createStationCast(castStage);
   const alternate = new THREE.Color();
+  const lightColor = new THREE.Color();
   const pointer = new THREE.Vector2();
   const hover = new THREE.Vector2();
   const ray = new THREE.Raycaster();
-  const objects = Object.values(machine.targets);
+  const targets = { ...machine.targets, ...cast.targets, 'side-radio': sideRadio.hit };
+  const equipment = [...Object.values(machine.targets), sideRadio.hit];
+  const characterTargets = Object.values(cast.targets);
+  const knownActions = new Set(Object.keys(targets));
   let dragging = null;
   let oldTime = 0;
   let first = true;
   let catEntered = 0;
   let wasTutorial = true;
+  let impactAt = -Infinity;
+  let impactActive = false;
   let frameId = 0;
   let lastRender = 0;
   let size = { width: 1, height: 1, mobile: false };
@@ -327,15 +496,25 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     const view = canvas.getBoundingClientRect();
     pointer.set((event.clientX - view.left) / view.width * 2 - 1, 1 - (event.clientY - view.top) / view.height * 2);
     ray.setFromCamera(pointer, camera);
-    for (const hit of ray.intersectObjects(objects, true)) {
-      let object = hit.object;
-      while (object && object !== machine.group) {
-        const action = object.userData.action || Object.keys(machine.targets).find(key => machine.targets[key] === object);
-        if (action) return action;
-        object = object.parent;
+    const characters = castStage.visible ? characterTargets.filter(item => item.parent.visible) : [];
+    const hit = ray.intersectObjects(equipment.concat(characters), true)
+      .find(entry => knownActions.has(entry.object.userData.action));
+    if (hit || !size.mobile) return hit?.object.userData.action ?? null;
+
+    // The small rotary and capture button benefit from extra touch area outside their geometry.
+    const actions = getFrame().machine.phase === 'tune' ? ['tune', 'capture', 'side-radio'] : ['side-radio'];
+    let result = null;
+    let distance = 20;
+    for (const action of actions) {
+      const coordinates = project(action);
+      if (!coordinates) continue;
+      const offset = Math.hypot(event.clientX - view.left - coordinates.x, event.clientY - view.top - coordinates.y);
+      if (offset < distance) {
+        result = action;
+        distance = offset;
       }
     }
-    return null;
+    return result;
   }
 
   function clickDown(event) {
@@ -375,8 +554,8 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   canvas.addEventListener('wheel', scroll, { passive: false });
 
   function project(action) {
-    const item = machine.targets[action];
-    if (!item) return null;
+    const item = targets[action];
+    if (!item || !item.parent.visible || action in cast.targets && !castStage.visible) return null;
     item.getWorldPosition(vector);
     vector.project(camera);
     if (Math.abs(vector.x) > 1 || Math.abs(vector.y) > 1 || vector.z >= 1) return null;
@@ -393,9 +572,14 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     const delta = Math.min(.08, time - oldTime || .016);
     oldTime = time;
     const tutorial = frame.tutorial >= 0;
+    const campaign = frame.station != null;
+    const station = Object.hasOwn(mood, frame.station) ? frame.station : 'normal';
+    const appearance = mood[station];
+    const san = Number.isFinite(frame.san) ? frame.san : 100;
+    const lowSan = THREE.MathUtils.clamp((46 - san) / 46, 0, 1);
     const mobile = size.mobile;
     const chase = frame.camera === 'detail';
-    const opening = frame.tutorial === 0 || frame.tutorial === 3;
+    const opening = !campaign && (frame.tutorial === 0 || frame.tutorial === 3);
     if (opening && wasTutorial && !catEntered) catEntered = now;
     const amount = frame.reduced ? 1 : THREE.MathUtils.smoothstep(Math.max(0, now - catEntered) / 1350, 0, 1);
     const catHome = opening ? (mobile ? -1.08 : -1.80) : mobile ? -1.93 : -2.43;
@@ -404,11 +588,13 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     if (frame.ending) {
       desired.set(mobile ? 1.45 : 3.5, 2.5, mobile ? 8.6 : 8.55);
       desiredAim.set(.08, mobile ? 1.39 : 1.2, -.35);
-      blue.intensity = frame.ending === 'bad' ? 1.2 : 2.7;
+    } else if (frame.actor) {
+      const left = frame.actor === 'mentor' || frame.actor === 'rookie';
+      desired.set(mobile ? (left ? .95 : 1.42) : (left ? 2.85 : 2.11), mobile ? 2.8 : 3.07, mobile ? 8.9 : 8.3);
+      desiredAim.set(mobile ? (left ? -.47 : .74) : (left ? -.48 : .89), mobile ? 1.43 : 1.56, -.15);
     } else if (opening) {
       desired.set(mobile ? 1.3 : 4.86, mobile ? 2.45 : 3.13, mobile ? 8.75 : 7.55);
       desiredAim.set(mobile ? -.34 : -.17, mobile ? 1.00 : 1.42, -.24);
-      blue.intensity = 2.1;
     } else {
       desired.set(
         mobile ? (chase ? .35 : 1.39) : chase ? .75 : 4.3,
@@ -416,15 +602,17 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
         mobile ? (chase ? 6.9 : 7.91) : chase ? 6.05 : 7.33,
       );
       desiredAim.set(mobile ? .23 : chase ? .20 : .33, mobile ? (size.height < 645 && tutorial ? 1.65 : 1.04) : chase ? 1.36 : 1.26, -.12);
-      blue.intensity = 2.1;
     }
     if (motion) {
       desired.x += hover.x * .31;
       desired.y -= hover.y * .16;
+      const sway = lowSan * .073;
+      desiredAim.x += sway * Math.sin(time * 1.51);
+      desired.y += sway * .55 * Math.sin(time * .86);
     }
     const blend = first || frame.reduced ? 1 : 1 - Math.exp(-delta * 4.2);
     if (first) cat.group.position.x = catX;
-    const mobileWidth = opening ? 5.0 : tutorial && !chase ? 4.48 : 3.62;
+    const mobileWidth = opening || frame.actor ? 5.0 : tutorial && !chase ? 4.48 : 3.62;
     const distance = desired.distanceTo(desiredAim);
     const fov = mobile ? THREE.MathUtils.clamp(360 / Math.PI * Math.atan(mobileWidth / (2 * distance * camera.aspect)), 35, 71) : 36;
     camera.fov += (fov - camera.fov) * blend;
@@ -439,18 +627,52 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     const catHeight = platformDistance < 2.12 ? .171 : -.103;
     cat.group.position.y += (catHeight - cat.group.position.y) * (first || frame.reduced ? 1 : 1 - Math.exp(-delta * 11));
     cat.group.rotation.y += ((opening ? .47 : tutorial ? .62 : -1.35) - cat.group.rotation.y) * blend;
-    cat.group.visible = tutorial || cat.group.position.x > -4.9;
+    cat.group.visible = !campaign && (tutorial || cat.group.position.x > -4.9);
     if (cat.group.visible) cat.update(delta, motion ? time : 0, frame.tutorial === 0 && amount < .91 ? 'enter'
       : !tutorial ? 'exit' : opening ? 'talk' : 'listen');
     wasTutorial = tutorial;
 
-    const hue = frame.ending === 'bad' ? 0xe472a0 : frame.ending === 'true' ? 0x8bf7d9 : PALETTE[frame.machine.stage];
+    castStage.visible = campaign;
+    if (campaign) {
+      cast.update({ actor: frame.actor, pose: frame.pose, time: motion ? time : 0, step: first || frame.reduced ? 1 : 1 - Math.exp(-delta * 7.4),
+        mobile, close: chase, station, san, ending: frame.ending, stage: frame.machine.stage });
+    }
+    sideRadio.update(mobile, Boolean(frame.radioOn), frame.radioFrequency);
+
+    const golden = frame.golden || frame.machine.golden;
+    const endingHue = { bad: 0xe9958f, true: 0xffd885, hidden: 0xffb781, normal: 0x98befe };
+    const hue = endingHue[frame.ending] ?? (golden ? 0xffcc68 : station === 'storm' ? 0xfa707e : PALETTE[frame.machine.stage]);
     alternate.setHex(hue || PALETTE[0]);
     fill.color.lerp(alternate, blend);
+    const warm = frame.ending === 'hidden';
+    light.intensity = THREE.MathUtils.lerp(light.intensity, warm ? 2.24 : appearance.light, blend);
+    key.intensity = THREE.MathUtils.lerp(key.intensity, warm ? 3.07 : appearance.key, blend);
+    key.color.lerp(lightColor.setHex(warm ? 0xffd2a1 : station === 'storm' ? 0xffb5b8 : 0xffe1e9), blend);
+    blue.intensity = THREE.MathUtils.lerp(blue.intensity, frame.ending === 'bad' ? .99 : warm ? .75 : appearance.blue, blend);
+    fill.intensity = THREE.MathUtils.lerp(fill.intensity, golden ? 18 : warm ? 16 : appearance.fill, blend);
+    room.skyMaterial.color.lerp(lightColor.setHex(warm ? 0xffd2a8 : appearance.sky), blend);
+    scene.fog.color.lerp(lightColor.setHex(warm ? 0x70667c : appearance.fog), blend);
+    room.grid.material.opacity = THREE.MathUtils.lerp(room.grid.material.opacity, appearance.grid, blend);
+    room.stars.material.opacity = THREE.MathUtils.lerp(room.stars.material.opacity, appearance.dust, blend);
+    room.stars.material.size = station === 'dark' ? .050 : .027;
+    room.alarm.visible = station === 'storm' && !frame.ending;
+    room.ghosts.visible = room.alarm.visible && lowSan > .23;
+    room.ghostPaint.opacity = .19 + lowSan * .36;
+    room.cafe.visible = warm;
     room.charts.visible = frame.machine.phase === 'story' && [2, 5, 8].includes(frame.machine.stage);
     if (room.charts.visible) {
       room.chartMaterial.color.copy(alternate);
       room.charts.rotation.set(.35, motion ? time * .36 : .2, frame.machine.stage * .15);
+    }
+    if (frame.impact && !impactActive) impactAt = now;
+    impactActive = Boolean(frame.impact);
+    const impactAge = (now - impactAt) / 650;
+    room.impact.visible = impactAge < 1 && frame.ending !== 'bad';
+    if (room.impact.visible) {
+      room.impact.position.set(mobile ? .64 : 1.01, 2.19, 1.64);
+      room.impact.quaternion.copy(camera.quaternion);
+      room.impact.scale.setScalar(motion ? .74 + Math.min(impactAge * 2.4, .39) : .96);
+      room.burstPaint.opacity = motion ? .83 * (1 - impactAge * .57) : .85;
     }
     if (motion) {
       room.orbit.rotation.y = time * .17;
@@ -458,10 +680,15 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
       room.satellite.position.set(.59 * Math.cos(time * .42), .30 * Math.sin(time * .42), .39 * Math.sin(time * .42));
       room.stars.rotation.y = .035 * Math.sin(time * .12);
       room.mat.material.opacity = .2 + .035 * Math.sin(time * 1.45);
+      room.arc.rotation.z = .035 * Math.sin(time * .42);
+      room.alarmPaint.opacity = .83 + .10 * Math.sin(time * 1.17);
+    } else {
+      room.arc.rotation.z = 0;
+      room.alarmPaint.opacity = .93;
     }
-    machine.update(frame.machine, motion ? time : 0, delta);
+    machine.update(frame.machine, motion ? time : 0, delta, { station, san, golden });
     renderer.render(scene, camera);
-    onProjected(project);
+    onProjected?.(project);
     if (first) onReady?.();
     first = false;
   }
@@ -469,12 +696,12 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     cancelAnimationFrame(frameId);
-    onError();
+    onError?.();
   });
   canvas.addEventListener('webglcontextrestored', () => {
-    onError(true);
+    onError?.(true);
     frameId = requestAnimationFrame(loop);
   });
   frameId = requestAnimationFrame(loop);
-  return { renderer, camera, scene, targets: machine.targets, project, dispose: () => { observer.disconnect(); cancelAnimationFrame(frameId); renderer.dispose(); } };
+  return { renderer, camera, scene, targets, project, dispose: () => { observer.disconnect(); cancelAnimationFrame(frameId); renderer.dispose(); } };
 }

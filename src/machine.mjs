@@ -103,9 +103,42 @@ function createRepairBay(parent, m, x, index) {
   panel(assembly, m.mid, 0, 0, 0.037, 0.7, 0.413, 0.054, 0.041);
   panel(assembly, darkGlow, 0, 0.188, 0.077, 0.48, 0.011, 0.012, 0.005);
 
+  const interior = new THREE.Group();
+  interior.visible = false;
+  assembly.add(interior);
+  panel(interior, m.ink, 0, 0.007, 0.087, 0.602, 0.322, 0.043, 0.029);
+  panel(interior, metal(0x304b48), 0, 0.010, 0.114, 0.534, 0.270, 0.012, 0.014);
+  const wireBoard = new THREE.Group();
+  const fastenerBoard = new THREE.Group();
+  interior.add(wireBoard, fastenerBoard);
+  const wiring = [0xf1b564, 0x8ec6e2, 0xc3d58b].map((tint, slot) => {
+    const channel = new THREE.Group();
+    wireBoard.add(channel);
+    const terminal = glow(0x566961);
+    const line = glow(tint);
+    const height = .086 - .079 * slot;
+    cable(channel, line, [[-.238, height, .124], [-.153, height + .022, .137], [-.024, height - .019, .160],
+      [.114, height + .015, .152], [.187, height, .133]], .010);
+    disc(channel, m.dark, .207, height, .129, .027, .010, 12);
+    disc(channel, terminal, .207, height, .137, .012, .008, 12);
+    return { channel, line, terminal, tint };
+  });
+  const bolts = [[-.175, .075], [.175, .075], [-.175, -.071], [.175, -.071]].map(([x, y]) => {
+    const head = disc(fastenerBoard, m.steel, x, y, .139, .041, .02, 10);
+    const led = glow(0x58635b);
+    disc(fastenerBoard, led, x, y, .152, .028, .004, 10);
+    box(fastenerBoard, m.ink, x, y, .157, .030, .005, .003).rotation.z = x > 0 ? -.48 : .62;
+    return { head, led };
+  });
+  box(fastenerBoard, m.steel, 0, 0, .127, .066, .184, .013);
+  box(fastenerBoard, m.brass, 0, 0, .139, .026, .134, .013);
+
   const door = new THREE.Group();
-  door.position.set(0, 0, 0.064);
-  assembly.add(door);
+  const hinge = new THREE.Group();
+  hinge.position.set(0, -.162, .065);
+  door.position.set(0, .162, 0);
+  hinge.add(door);
+  assembly.add(hinge);
   panel(door, m.panel, 0, 0, 0.02, 0.61, 0.328, 0.051, 0.035);
   box(door, m.light, 0, 0.145, 0.05, 0.48, 0.009, 0.005);
   panel(door, m.dark, 0, 0.022, 0.052, 0.44, 0.107, 0.019, 0.019);
@@ -135,7 +168,7 @@ function createRepairBay(parent, m, x, index) {
     ctx.fillRect(326, 55, 20, 7);
   });
 
-  return { assembly, door, lamp: darkGlow, meter };
+  return { assembly, hinge, interior, wireBoard, fastenerBoard, wiring, bolts, lamp: darkGlow, meter };
 }
 
 function createRotary(parent, m) {
@@ -203,32 +236,37 @@ function createDisplay(parent, m) {
   let previousPaint = -1;
   let previousSignal = '';
 
-  function update(state, time) {
+  function update(state, time, { station, overload, golden, instability }) {
     const frame = Math.floor(time * 22);
     const tuning = clamp(state.tuning);
     const target = clamp(state.target);
     const progress = clamp(state.progress);
     const current = state.phase ?? 'tutorial';
-    const active = ['tune', 'capture', 'story', 'done'].includes(current);
+    const powered = station !== 'dark';
+    const active = powered && ['tune', 'capture', 'story', 'done'].includes(current);
     const peaks = state.spectrum ?? [];
     const captured = state.captured ?? [];
     const locked = current === 'capture' || current === 'tune' && state.locked === true;
-    const signal = current === 'tune' ? clamp(state.strength) : progress;
+    const holding = typeof state.hold === 'number';
+    const hold = clamp(state.hold);
+    const signal = holding ? hold : current === 'tune' ? clamp(state.strength) : progress;
     const nominal = Number(state.frequency ?? '137.500');
-    const frequency = active ? (nominal + (tuning - target) * 0.22).toFixed(3) : nominal.toFixed(3);
+    const frequency = state.displayFrequency ?? (active ? (nominal + (tuning - target) * 0.22).toFixed(3) : nominal.toFixed(3));
 
     // The renderer passes zero time when motion is reduced. The live dials and state still refresh.
     const signature = time === 0
-      ? [current, frequency, state.stage, locked, Math.round(tuning * 583), Math.round(target * 583), Math.ceil(signal * 23), state.inspecting, state.status, captured.join(',')].join(':')
+      ? [current, frequency, state.stage, locked, station, overload, golden, Math.round(tuning * 583), Math.round(target * 583),
+        Math.ceil(signal * 23), holding, Math.round(instability * 8), state.inspecting, state.status, state.rareHighlight, captured.join(','),
+        ...peaks.map(peak => Math.round(peak.position * 583))].join(':')
       : '';
     if (frame === previousPaint && signature === previousSignal) return;
     previousPaint = frame;
     previousSignal = signature;
 
-    const trace = locked ? '#d4da7b' : active ? '#d8e7af' : '#94a9a3';
+    const trace = golden ? '#ffde8c' : overload ? '#ff9692' : locked ? '#d4da7b' : active ? '#d8e7af' : '#94a9a3';
     const gradient = context.createLinearGradient(0, 0, 0, 272);
-    gradient.addColorStop(0, '#171f22');
-    gradient.addColorStop(0.5, '#1e2a2b');
+    gradient.addColorStop(0, powered ? '#171f22' : '#17191e');
+    gradient.addColorStop(0.5, golden ? '#403825' : overload ? '#3e262e' : powered ? '#1e2a2b' : '#1c2026');
     gradient.addColorStop(1, '#171e22');
     context.fillStyle = gradient;
     context.fillRect(0, 0, 640, 272);
@@ -246,14 +284,15 @@ function createDisplay(parent, m) {
     context.fillStyle = '#f0f0e7';
     context.font = 'bold 37px monospace';
     context.textAlign = 'left';
-    context.fillText(frequency, 28, 77);
+    context.fillText(powered ? frequency : '— — —', 28, 77);
     const frequencyEnd = 30 + context.measureText(frequency).width;
     context.fillStyle = '#aeb9ad';
     context.font = 'bold 16px monospace';
-    context.fillText('MHz', frequencyEnd + 6, 76);
+    if (powered) context.fillText('MHz', frequencyEnd + 6, 76);
     context.textAlign = 'right';
     context.fillStyle = locked ? '#f2e795' : trace;
-    const readout = current === 'capture' ? 'DECODING' : state.inspecting ? 'SERVICE'
+    const readout = state.inspecting ? 'SERVICE' : !powered ? 'NO POWER' : holding ? 'STABILISE' : overload ? 'OVERLOAD'
+      : current === 'capture' ? 'DECODING' : golden ? 'RESONANCE'
       : state.status === 'recorded' && current === 'tune' ? 'RECORDED'
         : locked ? 'LOCKED' : active ? 'TRACKING' : 'ON STANDBY';
     context.fillText(readout, 609, 73);
@@ -263,6 +302,15 @@ function createDisplay(parent, m) {
     const top = 93;
     const bottom = 218;
     const plotWidth = right - left;
+    const rare = state.rareHighlight && peaks.find(peak => peak.rare);
+    if (active && rare) {
+      const band = Math.min(7, Math.floor(rare.position * 8));
+      const sector = left + band * plotWidth / 8;
+      context.fillStyle = '#ffca791d';
+      context.fillRect(sector, top + 1, plotWidth / 8, bottom - top - 1);
+      context.fillStyle = '#ffcf857c';
+      context.fillRect(sector, top, plotWidth / 8, 2);
+    }
     for (let i = 0; i <= 16; i++) {
       context.fillStyle = i % 4 === 0 ? '#46574e' : '#2e3f3a';
       context.fillRect(left + i * plotWidth / 16, top, 1, bottom - top);
@@ -272,10 +320,12 @@ function createDisplay(parent, m) {
       context.fillRect(left, top + i * (bottom - top) / 5, plotWidth, 1);
     }
 
+    // Drift touches the phosphor halo, leaving the true tuning position readable.
+    const halo = instability * (time ? 7.0 * Math.sin(time * 2.63) : 4.0);
     const marker = left + tuning * plotWidth;
     if (active) {
       context.fillStyle = locked ? '#d4da7b2b' : '#b5dfb318';
-      context.fillRect(marker - 14, top, 28, bottom - top);
+      context.fillRect(marker - 14 + halo, top, 28, bottom - top);
       context.fillStyle = locked ? '#e8ea9b' : '#99c4a8';
       context.fillRect(marker, top, 2, bottom - top);
     }
@@ -283,8 +333,8 @@ function createDisplay(parent, m) {
     if (active) {
       context.fillStyle = '#d2ee9077';
       for (const peak of peaks) {
-        if (peak.kind !== 'carrier' || !captured.includes(peak.index)) continue;
-        context.fillRect(left + peak.position * plotWidth - 3, top + 3, 7, 8);
+        const x = left + peak.position * plotWidth;
+        if (peak.kind !== 'noise' && captured.includes(peak.index)) context.fillRect(x - 3, top + 3, 7, 8);
       }
     }
 
@@ -294,12 +344,13 @@ function createDisplay(parent, m) {
         const amplitude = peak.amplitude * Math.exp(-(((unit - peak.position) / width) ** 2));
         return Math.max(height, amplitude);
       }, 0) : 0;
-      const ripple = Math.sin(unit * 390 + time * 6.5) * 3 + Math.sin(unit * 244 - time * 5.5) * 3.5;
+      const ripple = (Math.sin(unit * 390 + time * 6.5) * 3 + Math.sin(unit * 244 - time * 5.5) * 3.5)
+        * (1 + instability * .74 + (overload ? .53 : 0));
       const wobble = (Math.sin(unit * 33 + time * 2) + 1) * 4;
       return bottom - 16 - crest * 91 - ripple - wobble;
     }
     const traceFade = context.createLinearGradient(0, top, 0, bottom);
-    traceFade.addColorStop(0, locked ? '#d4da7ba6' : '#a7c79779');
+    traceFade.addColorStop(0, golden ? '#ffdc8b9c' : overload ? '#ff8d8888' : locked ? '#d4da7ba6' : '#a7c79779');
     traceFade.addColorStop(1, '#c2d6a103');
 
     context.beginPath();
@@ -316,7 +367,7 @@ function createDisplay(parent, m) {
       if (x === left) context.moveTo(x, y);
       else context.lineTo(x, y);
     }
-    context.strokeStyle = trace;
+    context.strokeStyle = powered ? trace : '#46535c';
     context.lineWidth = locked ? 2.7 : 1.9;
     context.shadowColor = trace;
     context.shadowBlur = 10;
@@ -324,12 +375,12 @@ function createDisplay(parent, m) {
     context.shadowBlur = 0;
 
     for (let i = 0; i < 23; i++) {
-      context.fillStyle = i / 23 < signal ? (locked ? '#d4da7b' : '#a7b888') : '#34473b';
+      context.fillStyle = powered && i / 23 < signal ? (overload || golden || locked ? trace : '#a7b888') : '#34473b';
       context.fillRect(30 + i * 11, 238, 8, 7);
     }
     context.fillStyle = '#aeb9ad';
     context.font = '12px monospace';
-    context.fillText('SIGNAL INTEGRITY', 609, 245);
+    context.fillText(holding ? 'STABILITY WINDOW' : 'SIGNAL INTEGRITY', 609, 245);
     context.fillStyle = '#00000020';
     for (let y = 0; y < 272; y += 4) context.fillRect(0, y, 640, 1);
     texture.needsUpdate = true;
@@ -431,6 +482,38 @@ export function createMachine() {
   const capture = createCaptureButton(group, m);
   const bays = [-0.8, 0, 0.8].map((x, index) => createRepairBay(group, m, x, index));
 
+  const resonance = new THREE.Group();
+  resonance.position.set(0, .28, 0);
+  resonance.visible = false;
+  group.add(resonance);
+  const glowBand = new THREE.MeshBasicMaterial({ color: 0xffdc82, transparent: true, opacity: .88, depthWrite: false, toneMapped: false });
+  for (const [radius, width] of [[1.47, .013], [1.59, .008]]) {
+    ring(resonance, glowBand, 0, .01, 0, radius, width).rotation.x = Math.PI / 2;
+  }
+  const ringTicks = new THREE.Group();
+  resonance.add(ringTicks);
+  for (let i = 0; i < 24; i += 1) {
+    const angle = i * Math.PI / 12;
+    const tick = box(ringTicks, glowBand, 1.53 * Math.cos(angle), .014, 1.53 * Math.sin(angle), .079, .009, .017);
+    tick.rotation.y = -angle;
+  }
+  const smokePreview = surface(64, 64);
+  const smokeFade = smokePreview.context.createRadialGradient(38, 26, 2, 32, 32, 29);
+  smokeFade.addColorStop(0, '#f6cfd9b8');
+  smokeFade.addColorStop(.54, '#cba3b66f');
+  smokeFade.addColorStop(1, '#b185a200');
+  smokePreview.context.fillStyle = smokeFade;
+  smokePreview.context.fillRect(0, 0, 64, 64);
+  smokePreview.texture.needsUpdate = true;
+  const smoke = new THREE.Group();
+  smoke.visible = false;
+  group.add(smoke);
+  const plumes = Array.from({ length: 5 }, () => {
+    const puff = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokePreview.texture, transparent: true, depthWrite: false }));
+    smoke.add(puff);
+    return puff;
+  });
+
   const signalLights = Array.from({ length: 8 }, (_, i) => {
     const light = glow(0x4a5958);
     panel(group, m.ink, -1.098 + i * 0.099, 1.081, 0.633, 0.065, 0.041, 0.016, 0.013);
@@ -463,40 +546,79 @@ export function createMachine() {
     mat.emissiveIntensity = strength;
   }
 
-  function update(state, time = 0, delta = 1 / 60) {
+  const accent = new THREE.Color();
+
+  function update(state, time = 0, delta = 1 / 60, { station = 'normal', san = 100, golden = state.golden } = {}) {
     const smoothing = 1 - Math.exp(-Math.min(delta, 0.1) * 15);
-    const pulsation = 0.72 + 0.27 * Math.sin(time * 4.7);
+    const pulsation = 0.76 + 0.18 * Math.sin(time * 3.8);
+    const instability = clamp((46 - san) / 46);
+    const overload = Boolean(state.overload);
+    const dark = station === 'dark';
     const tuning = clamp(state.tuning);
     const progress = clamp(state.progress);
     const learning = state.phase === 'tutorial';
     const canTune = state.phase === 'tune' || state.phase === 'capture';
     const locked = state.phase === 'capture' || state.phase === 'tune' && state.locked === true;
     const signalNearness = clamp(state.strength);
-    rotary.rotator.rotation.z = THREE.MathUtils.lerp(rotary.rotator.rotation.z, (0.5 - tuning) * Math.PI * 1.5, smoothing);
-    paintLamp(rotary.light, canTune ? (locked ? signalLime : 0x99cbb1) : 0x505c56, canTune ? 0.45 + signalNearness : 0.2);
+    rotary.rotator.rotation.z = THREE.MathUtils.lerp(rotary.rotator.rotation.z,
+      (0.5 - tuning) * Math.PI * 1.5 + instability * .042 * Math.sin(time * 3.13), smoothing);
+    paintLamp(rotary.light, golden ? 0xffcf67 : overload ? 0xff8e85 : canTune ? (locked ? signalLime : 0x99cbb1) : 0x505c56,
+      canTune ? 0.45 + signalNearness : 0.2);
 
     const flash = clamp(state.flash);
-    paintLamp(capture.light, locked ? 0xffb363 : 0xc1845d, locked ? 0.75 + pulsation : 0.25 + flash * 0.8);
+    paintLamp(capture.light, golden ? 0xffd484 : locked ? 0xffb363 : 0xc1845d, locked ? 0.75 + pulsation : 0.25 + flash * 0.8);
     capture.button.position.z = THREE.MathUtils.lerp(capture.button.position.z, 0.052 - flash * 0.023, smoothing);
-    bays.forEach(({ door, lamp, meter }, index) => {
+    bays.forEach(({ hinge, interior, wireBoard, fastenerBoard, wiring, bolts, lamp, meter }, index) => {
       const repair = clamp(state.repairs?.[index]);
       const active = index === (state.currentRepair ?? (learning ? 0 : -1)) && (state.phase === 'repair' || learning);
-      const color = repair >= 1 ? signalLime : active ? 0xffb469 : 0x5a6867;
+      const color = repair >= 1 ? (golden ? 0xffcf76 : signalLime) : active ? 0xffb469 : 0x5a6867;
       paintLamp(lamp, color, active ? pulsation + 0.3 : repair >= 1 ? 0.56 : 0.12);
       const power = Math.max(0.15, repair || (active ? 0.32 + pulsation * 0.13 : 0.15));
       meter.scale.x = power;
       meter.position.x = -0.133 - (1 - power) * 0.068;
-      door.position.z = THREE.MathUtils.lerp(door.position.z, active && state.inspecting ? 0.121 : 0.064, smoothing);
+      const inspect = active && state.inspecting;
+      const fasten = state.repairKind === 'screw';
+      hinge.rotation.x = time ? THREE.MathUtils.lerp(hinge.rotation.x, inspect ? 1.46 : 0, smoothing) : (inspect ? 1.46 : 0);
+      interior.visible = hinge.rotation.x > .19;
+      if (!interior.visible) return;
+      wireBoard.visible = !fasten;
+      fastenerBoard.visible = fasten;
+      const completion = Math.floor(Number(state.repairStep) || 0);
+      wiring.forEach(({ channel, line, terminal, tint }, slot) => {
+        channel.visible = state.repairKind !== 'wire' || slot < (state.repairTotal ?? wiring.length);
+        const attached = (state.installedWires ?? []).includes(slot) || (!state.installedWires && slot < completion);
+        paintLamp(terminal, attached ? signalLime : 0x384943, attached ? .85 : .13);
+        paintLamp(line, tint, attached ? .39 : .075);
+      });
+      bolts.forEach(({ head, led }, slot) => {
+        const tight = (state.tightenedBolts ?? []).includes(slot) || (!state.tightenedBolts && slot < completion);
+        paintLamp(led, tight ? signalLime : 0x4d6461, tight ? .91 : .19);
+        head.position.z = tight ? .138 : .154;
+      });
     });
 
     signalLights.forEach((light, index) => {
       const value = state.phase === 'tune' ? signalNearness : progress;
-      const isLit = index < 8 * value;
-      paintLamp(light, isLit ? (locked && index > 5 ? 0xffbc75 : signalLime) : 0x454e48, isLit ? 0.77 : 0.16);
+      const isLit = !dark && index < 8 * value;
+      paintLamp(light, isLit ? (golden ? 0xffd16e : overload ? 0xff8177 : locked && index > 5 ? 0xffbc75 : signalLime) : 0x454e48,
+        isLit ? 0.77 : 0.16);
     });
-    m.lamp.emissiveIntensity = learning ? pulsation + 0.2 : locked ? 1.4 : 0.52;
-    fan.rotation.z = time * (learning ? -0.9 : -3.1);
-    display.update(state, time);
+    paintLamp(m.lamp, golden ? 0xffd87b : overload ? 0xff8171 : 0xffb16a, dark ? .18 : learning ? pulsation + .2 : locked ? 1.4 : .52);
+    m.case.color.lerp(accent.setHex(golden ? 0xddbb72 : overload ? 0xc69898 : 0xcbd0bb), smoothing);
+    m.panel.color.lerp(accent.setHex(golden ? 0xba9750 : 0xa7b1a2), smoothing);
+    fan.rotation.z = dark ? 0 : time * (overload ? -6.5 : learning ? -0.9 : -3.1);
+    resonance.visible = Boolean(golden);
+    ringTicks.rotation.y = time * .42;
+    glowBand.opacity = .76 + .10 * Math.sin(time * 1.7);
+    smoke.visible = overload && !dark;
+    if (smoke.visible) plumes.forEach((puff, index) => {
+      const life = (time * .43 + index / plumes.length) % 1;
+      const size = .16 + life * .58;
+      puff.scale.set(size, size * 1.3, 1);
+      puff.position.set(1.33 + life * .34, 1.90 + life * 1.08, -.22 - life * .28);
+      puff.material.opacity = (1 - life) * .49;
+    });
+    display.update(state, time, { station, overload, golden, instability });
   }
 
   update({ currentRepair: 0, phase: 'tutorial', tuning: 0.44, target: 0.7 }, 0);

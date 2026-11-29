@@ -262,7 +262,7 @@ function addAttire(parent, theme) {
   addBead(parent, tie, 0, -.293, frontAt(0, -.293) + .008, .013, .015, .009);
 }
 
-function makeOrb(theme, leading) {
+function makeOrb(theme, leading, { attire = leading, goggles = false, orbital = true } = {}) {
   const group = new THREE.Group();
   const actor = new THREE.Group();
   group.add(actor);
@@ -274,7 +274,15 @@ function makeOrb(theme, leading) {
     const aperture = ellipse(sign * .226, -.032, .139, .087, sign * .21);
     facePatch(actor, aperture, lens);
     faceLine(actor, aperture, silver, .0055, true);
+    if (goggles) {
+      const housing = ellipse(sign * .225, -.030, .152, .101, sign * .17);
+      facePatch(actor, housing, flat('#446888', .64), .010);
+      faceLine(actor, housing, flat('#22394d'), .022, true, .014);
+      faceLine(actor, housing, flat('#ffcf7b'), .0095, true, .030);
+      faceLine(actor, [[sign * .303, .007], [sign * .251, .034], [sign * .202, .030]], flat('#d1faff', .76), .005, false, .032);
+    }
   }
+  if (goggles) faceLine(actor, [[-.072, -.040], [0, -.031], [.072, -.040]], flat('#d49952'), .014, false, .028);
 
   const mouth = flat(theme.mouth);
   if (leading) {
@@ -285,7 +293,7 @@ function makeOrb(theme, leading) {
     const gleam = star(-.090, .245, .047);
     facePatch(actor, gleam, flat(theme.star, .51));
     faceLine(actor, gleam, flat(theme.edge), .005, true);
-    addAttire(actor, theme);
+    if (attire) addAttire(actor, theme);
   } else {
     faceLine(actor, [[-.019, -.103], [.002, -.088], [.030, -.108]], mouth, .0065);
   }
@@ -304,12 +312,18 @@ function makeOrb(theme, leading) {
   addBead(group, shine, -.481, .17, .21, .012, .012, .012);
 
   const belt = new THREE.Group();
+  belt.visible = orbital;
   belt.rotation.set(-.37, .33, leading ? -.27 : .34);
   group.add(belt);
   const orbit = put(belt, new THREE.TorusGeometry(.597, .014, 8, 92), flat(theme.trim, .81));
   orbit.scale.set(1.07, .26, 1);
   const spark = addBead(belt, flat(theme.edge), -.595, 0, .012, .024, .022, .023);
   return { group, actor, spark };
+}
+
+export function createCosmicOrb(color, treatment = {}) {
+  const blue = color === 'blue';
+  return makeOrb(blue ? blueTheme : greenTheme, blue, { attire: false, ...treatment });
 }
 
 export function createCat({ reducedMotion = false } = {}) {
