@@ -20,5 +20,6 @@ npm run dev
 ## 参考与素材
 
 - 羽啾 chu2u 的角色设定与出道立绘见 [VirtuaReal 官方成员页](https://vrp.moe/zh/talents/chuchu)。
-- 宇宙猫采用羽啾首播的猫头图形作造型参考。约 01:00 可见加载画面上的猫头，约 09:50 可见粉丝牌、应援色和同款猫头。[羽啾首播存档，观众录制](https://www.bilibili.com/video/BV1Xnuh6aEuo/?t=590)
-- 3D 角色、接收机和场景由本项目制作。宇宙猫的西装与折影角色是本作演绎。天幕、玩家头像与观测底片使用生成式图像，电波音效为实时合成。
+- 蓝绿宇宙猫参考羽啾身旁漂浮的两只猫。左下角头像由游戏中的同一套 3D 模型渲染。折影和蓝猫的领结是本作演绎。[首播资料画面 09:50](https://www.bilibili.com/video/BV1Xnuh6aEuo/?t=590)
+- 播出画面的桌面窗口参考首播加载和日常视图。开场使用本作的逐格进度条和斜切，切频使用蓝绿宇宙猫的浮出短场。[首播加载 01:00](https://www.bilibili.com/video/BV1Xnuh6aEuo/?t=60) · [首播常规画面 07:28](https://www.bilibili.com/video/BV1Xnuh6aEuo/?t=448) · [日常直播转场 00:49](https://www.bilibili.com/video/BV1n81Mz9EFM/?t=49)
+- 3D 角色、接收机和场景由本项目制作。天幕与观测底片使用生成式图像，电波音效为实时合成。像素字体 [Silkscreen](https://fonts.google.com/specimen/Silkscreen) 随附 [SIL 开源字体许可](public/fonts/silkscreen-OFL.txt)。

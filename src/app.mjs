@@ -16,6 +16,7 @@ const systemReduced = matchMedia('(prefers-reduced-motion: reduce)');
 const nodes = {
   game: $('game'), canvas: $('world'), controls: $('console'), objective: $('objective'),
   modal: $('modal'), mark: $('marker'), dial: $('dial'), caption: $('dialogue'), task: $('stage-title'),
+  transition: $('station-transition'), inbox: $('inbox'), inboxList: $('inbox-list'),
 };
 const icons = {
   book: '<path d="M3.5 5.9h6a3 3 0 0 1 2.5 1.4 3 3 0 0 1 2.5-1.4h6v12h-6a3 3 0 0 0-2.5 1.4 3 3 0 0 0-2.5-1.4h-6zm8.5 1.4v11.6"/>',
@@ -56,6 +57,9 @@ let moduleSignature = '';
 let archiveStage = 0;
 let world;
 let flashUntil = 0;
+let displayedSignals = '';
+let motionTimer;
+const bootSince = performance.now();
 
 function el(tag, className, copy) {
   const node = document.createElement(tag);
@@ -76,6 +80,38 @@ function notify(message) {
   clearTimeout(noteTimer);
   $('notice').replaceChildren(el('div', 'notice-line', message));
   noteTimer = setTimeout(() => $('notice').replaceChildren(), 3800);
+}
+function allowMotion() {
+  return !state.reduced && !systemReduced.matches && !document.hidden;
+}
+
+function stopTransition() {
+  clearTimeout(motionTimer);
+  nodes.transition.dataset.state = 'idle';
+}
+
+function finishBoot() {
+  if (nodes.transition.dataset.motion !== 'boot' || nodes.transition.dataset.state !== 'playing') return;
+  clearTimeout(motionTimer);
+  if (!allowMotion()) {
+    stopTransition();
+    return;
+  }
+  motionTimer = setTimeout(() => {
+    nodes.transition.dataset.state = 'leaving';
+    motionTimer = setTimeout(stopTransition, 310);
+  }, Math.max(0, 680 - (performance.now() - bootSince)));
+}
+
+function showTuningTransition(index) {
+  if (!allowMotion()) return;
+  stopTransition();
+  nodes.transition.dataset.motion = 'switch';
+  set($('transition-mode'), 'connect');
+  set($('transition-title'), `CH ${digits(index + 1)}`);
+  set($('transition-detail'), stages[index].name);
+  nodes.transition.dataset.state = 'playing';
+  motionTimer = setTimeout(stopTransition, 790);
 }
 function getRevision(raw) {
   try {
@@ -144,6 +180,7 @@ function begin() {
   finishTutorial(state, Date.now());
   persist();
   render();
+  showTuningTransition(state.stage);
   nodes.controls.focus({ preventScroll: true });
   notify('已进入第 01 关 · 山脊开机');
 }
@@ -183,6 +220,31 @@ function renderStage() {
   const record = recordsById.get(state.archive.at(-1));
   $('last-record').hidden = !record;
   set($('last-title'), record?.title ?? '');
+  renderInbox(inTutorial);
+}
+
+function renderInbox(inTutorial) {
+  nodes.inbox.hidden = inTutorial;
+  const ids = state.archive.slice(-3).reverse();
+  const signature = ids.join(',');
+  if (displayedSignals === signature && nodes.inboxList.childElementCount) return;
+  displayedSignals = signature;
+  const focused = document.activeElement?.dataset.signalId;
+  const rows = ids.map(id => {
+    const record = recordsById.get(id);
+    const row = el('li');
+    const entry = button('', () => showRecord(id), 'inbox-record');
+    entry.dataset.signalId = id;
+    entry.append(el('small', '', `${record.id} · ${labels[record.type]}`), el('b', '', record.title));
+    row.append(entry);
+    return row;
+  });
+  if (!rows.length) rows.push(el('li', 'inbox-empty', '等待第一条信号…'));
+  nodes.inboxList.replaceChildren(...rows);
+  if (focused) {
+    const same = rows.flatMap(row => Array.from(row.children)).find(entry => entry.dataset.signalId === focused);
+    (same ?? $('archive-open')).focus({ preventScroll: true });
+  }
 }
 
 function tutorIdle() { return tutorialStep === 0 || tutorialStep === 3; }
@@ -251,7 +313,17 @@ function renderControls() {
     : m.phase === 'repair' ? (m.currentRepair + m.progress) / stage.bands.length * 72 + 16 : 100;
   $('health').style.width = `${percent}%`;
 }
-function render() { renderTutorial(); renderStage(); renderControls(); }
+function updateMotionSetting() {
+  document.documentElement.dataset.reduced = String(state.reduced || systemReduced.matches);
+  if (!allowMotion()) stopTransition();
+}
+
+function render() {
+  updateMotionSetting();
+  renderTutorial();
+  renderStage();
+  renderControls();
+}
 
 function sceneMarker(project) {
   if (nodes.modal.open || tutorIdle() || !world) {
@@ -264,8 +336,10 @@ function sceneMarker(project) {
   const position = action ? project(action) : null;
   nodes.mark.hidden = !position;
   if (position) {
-    nodes.mark.style.left = `${position.x}px`;
-    nodes.mark.style.top = `${position.y}px`;
+    const canvasRect = nodes.canvas.getBoundingClientRect();
+    const gameRect = nodes.game.getBoundingClientRect();
+    nodes.mark.style.left = `${position.x + canvasRect.left - gameRect.left}px`;
+    nodes.mark.style.top = `${position.y + canvasRect.top - gameRect.top}px`;
     set($('marker-copy'), m.phase === 'repair' ? activeStage(state).bands[m.currentRepair] : m.locked ? '捕获' : '调谐');
   }
 }
@@ -315,6 +389,7 @@ function show(kicker, title, bodyContent, focusSelector = 'h2') {
   fragment.querySelector('#modal-kicker').textContent = kicker;
   fragment.querySelector('h2').textContent = title;
   bodyContent(fragment.querySelector('#modal-body'));
+  nodes.modal.dataset.kind = kicker.includes(' END /') ? 'ending' : kicker.includes('观测决策') ? 'decision' : 'window';
   if (!nodes.modal.open) lastFocus = document.activeElement;
   $('modal-content').replaceChildren(fragment);
   if (!nodes.modal.open) nodes.modal.showModal();
@@ -507,6 +582,7 @@ function handle(events, offline = false) {
   if (document.hidden) return;
   if (important?.kind === 'choice' && !nodes.modal.open) showChoice();
   else if (important?.kind === 'ending' && !nodes.modal.open) showEnding(important.ending);
+  else if (stage && !offline && !nodes.modal.open) showTuningTransition(stage.stage);
   if (offline && last) notify(`离站期间收到 ${events.filter(event => event.kind === 'record').length} 条信号`);
   else if (stage) notify(`第 ${digits(stage.stage + 1)} 关 · ${stages[stage.stage].name}`);
   else if (last) notify(`新信号 · ${last.record.title}`);
@@ -556,6 +632,7 @@ window.addEventListener('pagehide', () => {
 document.addEventListener('visibilitychange', () => {
   syncSave();
   if (document.hidden) {
+    stopTransition();
     if (state.tutorialDone) persist();
     return;
   }
@@ -565,12 +642,14 @@ document.addEventListener('visibilitychange', () => {
     else if (state.phase === 'done' && !worldEnding) showEnding();
   }
 });
+systemReduced.addEventListener('change', updateMotionSetting);
 nodes.canvas.addEventListener('keydown', event => {
   if (event.key === 'Tab') return;
   if (event.key.toLowerCase() === 'e') onAction(currentMachine().phase === 'tune' ? 'capture' : `repair${currentMachine().currentRepair}`);
 });
 
 render();
+if (allowMotion()) motionTimer = setTimeout(finishBoot, 2200);
 try {
   world = createWorld({
     canvas: nodes.canvas,
@@ -578,11 +657,13 @@ try {
     onAction,
     onTurn: delta => tune((tutorialStep === 2 ? trialDial : state.tuning) + delta),
     onProjected: sceneMarker,
+    onReady: finishBoot,
     onError: recovered => { $('webgl-note').hidden = Boolean(recovered); },
   });
 } catch (error) {
   $('webgl-note').hidden = false;
   console.error('WebGL 初始化失败', error);
+  finishBoot();
 }
 step(true);
 if (state.phase === 'story' && activeStage(state).decision && !nodes.modal.open) showChoice();

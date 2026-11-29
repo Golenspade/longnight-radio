@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#11162b">
+  <meta name="theme-color" content="#d4da7b">
   <meta name="description" content="接下西装宇宙猫折影的委托，修好 3D 接收机，在十个频段中寻找远方的信号。">
   <title>长夜频率 · LONG NIGHT RADIO</title>
   <link rel="icon" href="./assets/rx.svg" type="image/svg+xml">
@@ -12,9 +12,7 @@
 <body>
   <a href="#console" class="skip">跳到操作台</a>
   <div id="game" class="game" data-tutorial="0">
-    <canvas id="world" aria-label="第七观测站 3D 场景" tabindex="-1"></canvas>
-    <div class="view-shade" aria-hidden="true"></div>
-    <div class="viewport-guides" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="desktop-chrome" aria-hidden="true"></div>
     <header class="top">
       <div class="brand">
         <img src="./assets/rx.svg" alt="" width="45" height="45">
@@ -27,56 +25,90 @@
       </nav>
     </header>
 
-    <div class="world-label" aria-hidden="true"><i></i><span>EARTH OBSERVATORY</span><b>07</b></div>
+    <div class="monitor">
+      <div class="window-bar monitor-bar" aria-hidden="true"><b>rx07 / live</b><span class="chrome-buttons"><i></i><i></i></span></div>
+      <canvas id="world" aria-label="第七观测站 3D 场景" tabindex="-1"></canvas>
+      <div class="view-shade" aria-hidden="true"></div>
+    </div>
     <div id="marker" class="world-marker" aria-hidden="true" hidden><i></i><span id="marker-copy"></span></div>
 
+    <aside id="inbox" class="signal-inbox" aria-label="最近收到的信号" hidden>
+      <div class="window-bar"><b>信号接收</b><span class="chrome-buttons" aria-hidden="true"><i></i><i></i></span></div>
+      <ul id="inbox-list"></ul>
+    </aside>
+
     <aside class="objective" id="objective" aria-label="当前任务" hidden>
-      <div class="objective-kicker"><span class="signal-dot"></span><span id="objective-index"></span><span id="objective-code"></span></div>
-      <h2 id="stage-title"></h2>
-      <p id="stage-intro"></p>
-      <dl><div><dt>监听频段</dt><dd><b id="stage-frequency"></b> <small>MHz</small></dd></div><div><dt>本关记录</dt><dd id="stage-count"></dd></div></dl>
-      <button id="last-record" class="record-preview" type="button" hidden><small>最近入档</small><b id="last-title"></b><span aria-hidden="true">↗</span></button>
+      <div class="window-bar objective-kicker"><span class="signal-dot"></span><span id="objective-index"></span><span id="objective-code"></span><span class="chrome-buttons" aria-hidden="true"><i></i></span></div>
+      <div class="objective-body">
+        <h2 id="stage-title"></h2>
+        <p id="stage-intro"></p>
+        <dl><div><dt>监听频段</dt><dd><b id="stage-frequency"></b> <small>MHz</small></dd></div><div><dt>本关记录</dt><dd id="stage-count"></dd></div></dl>
+        <button id="last-record" class="record-preview" type="button" hidden><small>最近入档</small><b id="last-title"></b><span aria-hidden="true">↗</span></button>
+      </div>
     </aside>
 
     <div id="webgl-note" class="webgl-note" hidden>3D 场景无法显示。可以用操作台继续游戏，或更换支持 WebGL 2 的浏览器。</div>
 
     <section class="dialogue" id="dialogue" aria-label="西装宇宙猫的任务简报">
-      <div class="dialogue-identity"><span>折影</span><small>宇宙猫 · 跨域联络员</small><span class="dialogue-step" id="dialogue-step"></span></div>
-      <p id="dialogue-text"></p>
-      <div class="dialogue-actions"><button class="quiet" type="button" id="skip-intro">跳过教程</button><button class="primary" type="button" id="dialogue-next">接受委托 <span aria-hidden="true">↗</span></button></div>
+      <div class="window-bar dialogue-identity"><b>折影</b><small>宇宙猫 · 跨域联络员</small><span class="dialogue-step" id="dialogue-step"></span><span class="chrome-buttons" aria-hidden="true"><i></i></span></div>
+      <div class="dialogue-body">
+        <p id="dialogue-text"></p>
+        <div class="dialogue-actions"><button class="quiet" type="button" id="skip-intro">跳过教程</button><button class="primary" type="button" id="dialogue-next">接受委托</button></div>
+      </div>
     </section>
 
     <section class="controls" id="console" aria-label="接收机操作台" tabindex="-1" hidden>
-      <div class="controls-top"><span class="signal-dot"></span><b id="phase-label"></b><span id="phase-status"></span><button class="view-toggle" id="view-button" type="button" aria-label="切换检修视角" title="切换检修视角"><span aria-hidden="true" data-icon="camera"></span></button></div>
-      <div class="control-copy" id="control-copy"></div>
-      <div id="repair-controls" class="repair-controls">
-        <div id="module-row" class="module-row"></div>
-        <button id="repair-button" class="primary" type="button">辅助检修</button>
+      <div class="window-bar controls-top"><span class="signal-dot"></span><b id="phase-label"></b><span id="phase-status"></span><button class="view-toggle" id="view-button" type="button" aria-label="切换检修视角" title="切换检修视角"><span aria-hidden="true" data-icon="camera"></span></button></div>
+      <div class="control-body">
+        <div class="control-copy" id="control-copy"></div>
+        <div id="repair-controls" class="repair-controls">
+          <div id="module-row" class="module-row"></div>
+          <button id="repair-button" class="primary" type="button">辅助检修</button>
+        </div>
+        <div id="tune-controls" class="tune-controls" hidden>
+          <label class="dial" for="dial"><span id="signal-label"></span><input id="dial" type="range" min="0" max="1000" value="470"><span class="visually-hidden">调谐旋钮</span></label>
+          <button id="capture-button" class="primary" type="button">捕获信号</button>
+        </div>
+        <div id="passive-controls" class="passive-controls" hidden><button class="subtle" id="continue-button" type="button" hidden></button></div>
+        <div class="progression"><progress id="work-progress" aria-label="当前操作进度" max="100" value="0"></progress></div>
       </div>
-      <div id="tune-controls" class="tune-controls" hidden>
-        <label class="dial" for="dial"><span id="signal-label"></span><input id="dial" type="range" min="0" max="1000" value="470"><span class="visually-hidden">调谐旋钮</span></label>
-        <button id="capture-button" class="primary" type="button">捕获信号</button>
-      </div>
-      <div id="passive-controls" class="passive-controls" hidden><button class="subtle" id="continue-button" type="button" hidden></button></div>
-      <div class="progression"><progress id="work-progress" aria-label="当前操作进度" max="100" value="0"></progress></div>
     </section>
 
     <aside class="player" aria-label="观测员状态">
-      <div class="portrait"><img src="./assets/operator.webp" alt="地球观测员头像" width="72" height="72"><span aria-hidden="true"></span></div>
-      <div class="player-data"><span class="player-name">地球观测员 <small>RX-07</small></span><span class="player-status"><i></i><span id="player-label">等待委托</span></span><div class="health"><span id="health"></span></div></div>
+      <div class="window-bar player-bar" aria-hidden="true"><b>rx07 / observer</b><span class="chrome-buttons"><i></i></span></div>
+      <div class="player-body">
+        <div class="portrait"><img src="./assets/orb-cats.webp" alt="在透明浮空球里的蓝色与绿色宇宙猫" width="84" height="64"></div>
+        <div class="player-data"><span class="player-name">地球观测员</span><span class="player-status"><i></i><span id="player-label">等待委托</span></span><div class="health"><span id="health"></span></div></div>
+      </div>
     </aside>
     <div class="mode-indicator" id="auto-indicator"><span class="signal-dot"></span><span id="auto-copy">自动守听 · 开</span></div>
     <div class="notices" id="notice" role="status" aria-live="polite"></div>
+
+    <div id="station-transition" class="station-transition" data-motion="boot" data-state="playing" aria-hidden="true">
+      <div class="transition-backdrop"></div>
+      <div class="transition-stack">
+        <div class="transition-window">
+          <div class="window-bar"><b>rx07 / <span id="transition-mode">boot</span></b><span class="chrome-buttons"><i></i><i></i></span></div>
+          <div class="transition-body">
+            <img class="transition-orbs" src="./assets/orb-cats.webp" width="120" height="90" alt="">
+            <span class="transition-title" id="transition-title">TUNING IN</span>
+            <span class="transition-detail" id="transition-detail">正在接入第七观测站</span>
+            <div class="transition-meter"><i></i><img src="./assets/orb-cats.webp" width="60" height="46" alt=""></div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <dialog id="modal" class="modal" aria-labelledby="modal-title">
     <div id="modal-content"></div>
   </dialog>
   <template id="modal-template">
-    <form method="dialog" class="modal-close"><button class="tool" aria-label="关闭" value="cancel" type="submit">×</button></form>
-    <div class="modal-kicker" id="modal-kicker"></div>
-    <h2 id="modal-title" tabindex="-1"></h2>
-    <div id="modal-body"></div>
+    <div class="window-bar modal-bar">
+      <div class="modal-kicker" id="modal-kicker"></div>
+      <form method="dialog" class="modal-close"><button class="tool" aria-label="关闭" value="cancel" type="submit">×</button></form>
+    </div>
+    <div class="modal-inner"><h2 id="modal-title" tabindex="-1"></h2><div id="modal-body"></div></div>
   </template>
   <noscript>《长夜频率》需要启用 JavaScript 后才能加载 3D 场景。</noscript>
 </body>

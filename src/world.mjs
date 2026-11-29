@@ -5,7 +5,7 @@ import { createMachine } from './machine.mjs';
 const PALETTE = [0xd4da7b, 0xa2d9e5, 0xc6d48e, 0xf3bc9b, 0x91e1cb, 0xc9a5fb, 0x9ddaff, 0xf2b0d1, 0xb7e5a6, 0xffd3a3];
 const TAU = Math.PI * 2;
 const degrees = angle => angle * Math.PI / 180;
-const night = 0x111731;
+const night = 0x243744;
 
 function material(color, settings = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: .72, metalness: .17, ...settings });
@@ -80,11 +80,11 @@ function buildRoom(scene) {
   const room = new THREE.Group();
   scene.add(room);
   const ink = material(night);
-  const floor = material(0x202748);
-  const board = material(0x273356);
-  const rail = material(0x526184);
-  const dark = material(0x182342);
-  const violet = material(0x7777a9);
+  const floor = material(0x455c6e);
+  const board = material(0x596e71);
+  const rail = material(0xa5b0aa);
+  const dark = material(0x263c49);
+  const violet = material(0x8797ad);
   const cyan = glow(0x67cbf2);
   const skyBlue = glow(0x638fbc);
   const liaison = glow(0xd4da7b);
@@ -96,7 +96,7 @@ function buildRoom(scene) {
   const artwork = new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}assets/observatory-sky.webp`, map => {
     map.colorSpace = THREE.SRGBColorSpace;
     skyMaterial.map = map;
-    skyMaterial.color.set(0xf2dfeb);
+    skyMaterial.color.set(0xffffff);
     skyMaterial.needsUpdate = true;
   }, undefined, () => { skyMaterial.color.set(0x252b69); });
   artwork.anisotropy = 4;
@@ -119,7 +119,7 @@ function buildRoom(scene) {
     strip.rotation.z = degrees(-14);
   }
 
-  const grid = new THREE.GridHelper(30, 26, 0x415580, 0x384265);
+  const grid = new THREE.GridHelper(30, 26, 0x7c99aa, 0x546f82);
   grid.material.transparent = true;
   grid.material.opacity = .61;
   grid.position.y = -.101;
@@ -265,14 +265,14 @@ function buildRoom(scene) {
   return { orbit, satellite, stars, mat, charts, chartMaterial };
 }
 
-export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, onError }) {
+export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, onReady, onError }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setClearColor(night, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.14;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x252b56, .038);
+  scene.fog = new THREE.FogExp2(0x435877, .031);
   const camera = new THREE.PerspectiveCamera(36, 1, .12, 55);
   const vector = new THREE.Vector3();
   const aim = new THREE.Vector3(0, 1.3, 0);
@@ -312,7 +312,7 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   const resize = () => {
     const width = canvas.clientWidth || 1;
     const height = canvas.clientHeight || 1;
-    const mobile = width < 690;
+    const mobile = matchMedia('(max-width: 690px)').matches;
     size = { width, height, mobile };
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 1.35 : 1.6));
     renderer.setSize(width, height, false);
@@ -462,6 +462,7 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     machine.update(frame.machine, motion ? time : 0, delta);
     renderer.render(scene, camera);
     onProjected(project);
+    if (first) onReady?.();
     first = false;
   }
 
