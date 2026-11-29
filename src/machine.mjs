@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bays as baySpecs, createBayCat } from './bay-cats.mjs';
 
 const metal = (color, roughness = 0.6, metalness = 0.08) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -98,6 +99,10 @@ function createRepairBay(parent, m, x, index) {
   const assembly = new THREE.Group();
   assembly.position.set(x, 0.54, 0.595);
   parent.add(assembly);
+  const cat = createBayCat(index);
+  cat.group.scale.setScalar(.54);
+  cat.group.position.set(0, 1.79, -.47);
+  assembly.add(cat.group);
   const darkGlow = glow(0x53656a);
   panel(assembly, m.ink, 0, 0, 0, 0.735, 0.445, 0.075, 0.048);
   panel(assembly, m.mid, 0, 0, 0.037, 0.7, 0.413, 0.054, 0.041);
@@ -110,7 +115,18 @@ function createRepairBay(parent, m, x, index) {
   panel(interior, metal(0x304b48), 0, 0.010, 0.114, 0.534, 0.270, 0.012, 0.014);
   const wireBoard = new THREE.Group();
   const fastenerBoard = new THREE.Group();
-  interior.add(wireBoard, fastenerBoard);
+  const selectorBoard = new THREE.Group();
+  interior.add(wireBoard, fastenerBoard, selectorBoard);
+  const selectorKeys = [-.16, 0, .16].map(x => {
+    panel(selectorBoard, m.dark, x, 0, .133, .13, .135, .011, .013);
+    const key = new THREE.Group();
+    key.position.z = .15;
+    selectorBoard.add(key);
+    panel(key, m.panel, x, -.006, 0, .106, .103, .018, .011);
+    const led = glow(0x61766a);
+    box(key, led, x, .014, .013, .069, .015, .005);
+    return { key, led };
+  });
   const wiring = [0xf1b564, 0x8ec6e2, 0xc3d58b].map((tint, slot) => {
     const channel = new THREE.Group();
     wireBoard.add(channel);
@@ -142,9 +158,23 @@ function createRepairBay(parent, m, x, index) {
   panel(door, m.panel, 0, 0, 0.02, 0.61, 0.328, 0.051, 0.035);
   box(door, m.light, 0, 0.145, 0.05, 0.48, 0.009, 0.005);
   panel(door, m.dark, 0, 0.022, 0.052, 0.44, 0.107, 0.019, 0.019);
-  for (let i = 0; i < 9; i += 1) {
-    const vent = box(door, i === 0 ? m.brass : m.mid, 0.175 - i * 0.044, 0.022, 0.068, 0.015, 0.074, 0.006);
-    vent.rotation.z = -0.28;
+  const idColor = metal(baySpecs[index].tint);
+  if (index === 0) {
+    for (let i = 0; i < 5; i++) {
+      const cell = box(door, i === 0 ? m.brass : idColor, -.153 + i * .069, .023, .073, .045, .062, .009);
+      cell.rotation.z = -.20;
+    }
+  } else if (index === 1) {
+    for (const sign of [-1, 1]) {
+      disc(door, idColor, sign * .108, .022, .072, .038, .013);
+      disc(door, m.ink, sign * .108, .022, .085, .017, .006);
+    }
+    box(door, m.brass, 0, .035, .082, .135, .012, .011).rotation.z = .19;
+  } else {
+    for (let i = -2; i <= 2; i++) {
+      const height = .075 - Math.abs(i) * .020;
+      box(door, idColor, i * .062, .022, .074, .032, height, .009);
+    }
   }
   panel(door, m.ink, 0.111, -0.092, 0.053, 0.165, 0.046, 0.03, 0.013);
   panel(door, m.brass, 0.111, -0.092, 0.084, 0.117, 0.025, 0.023, 0.008);
@@ -158,17 +188,17 @@ function createRepairBay(parent, m, x, index) {
   tag(assembly, 0, 0.262, 0.005, 0.527, 0.112, ctx => {
     ctx.fillStyle = '#232b2b';
     ctx.fillRect(0, 10, 384, 75);
-    ctx.fillStyle = '#d4da7b';
+    ctx.fillStyle = baySpecs[index].tint;
     ctx.fillRect(0, 10, 11, 75);
     ctx.fillStyle = '#edf0e8';
     ctx.font = 'bold 43px monospace';
-    ctx.fillText(['A / POWER', 'B / RELAY', 'C / ARRAY'][index], 28, 61);
+    ctx.fillText(`${String.fromCharCode(65 + index)} / ${baySpecs[index].code}`, 28, 61);
     ctx.fillStyle = '#9aa99d';
     ctx.fillRect(326, 28, 36, 7);
     ctx.fillRect(326, 55, 20, 7);
   });
 
-  return { assembly, hinge, interior, wireBoard, fastenerBoard, wiring, bolts, lamp: darkGlow, meter };
+  return { assembly, hinge, cat, interior, wireBoard, fastenerBoard, selectorBoard, selectorKeys, wiring, bolts, lamp: darkGlow, meter };
 }
 
 function createRotary(parent, m) {
@@ -568,7 +598,7 @@ export function createMachine() {
     const flash = clamp(state.flash);
     paintLamp(capture.light, golden ? 0xffd484 : locked ? 0xffb363 : 0xc1845d, locked ? 0.75 + pulsation : 0.25 + flash * 0.8);
     capture.button.position.z = THREE.MathUtils.lerp(capture.button.position.z, 0.052 - flash * 0.023, smoothing);
-    bays.forEach(({ hinge, interior, wireBoard, fastenerBoard, wiring, bolts, lamp, meter }, index) => {
+    bays.forEach(({ hinge, cat, interior, wireBoard, fastenerBoard, selectorBoard, selectorKeys, wiring, bolts, lamp, meter }, index) => {
       const repair = clamp(state.repairs?.[index]);
       const active = index === (state.currentRepair ?? (learning ? 0 : -1)) && (state.phase === 'repair' || learning);
       const color = repair >= 1 ? (golden ? 0xffcf76 : signalLime) : active ? 0xffb469 : 0x5a6867;
@@ -577,12 +607,24 @@ export function createMachine() {
       meter.scale.x = power;
       meter.position.x = -0.133 - (1 - power) * 0.068;
       const inspect = active && state.inspecting;
+      const reaction = state.bayReaction?.index === index ? state.bayReaction : null;
+      cat.update(time, {
+        active, open: inspect, completed: repair >= 1,
+        action: reaction?.action, pulse: reaction?.pulse,
+        fraction: inspect && state.repairTotal ? state.repairStep / state.repairTotal : repair,
+      });
       const fasten = state.repairKind === 'screw';
       hinge.rotation.x = time ? THREE.MathUtils.lerp(hinge.rotation.x, inspect ? 1.46 : 0, smoothing) : (inspect ? 1.46 : 0);
       interior.visible = hinge.rotation.x > .19;
       if (!interior.visible) return;
-      wireBoard.visible = !fasten;
+      wireBoard.visible = state.repairKind === 'wire';
       fastenerBoard.visible = fasten;
+      selectorBoard.visible = state.repairKind === 'choice';
+      if (selectorBoard.visible) selectorKeys.forEach(({ key, led }, slot) => {
+        const chosen = reaction?.slot === slot;
+        key.position.z = chosen ? .144 : .154;
+        paintLamp(led, chosen ? (reaction.action === 'wrong' ? 0xec866e : signalLime) : 0x61766a, chosen ? 1 : .14);
+      });
       const completion = Math.floor(Number(state.repairStep) || 0);
       wiring.forEach(({ channel, line, terminal, tint }, slot) => {
         channel.visible = state.repairKind !== 'wire' || slot < (state.repairTotal ?? wiring.length);

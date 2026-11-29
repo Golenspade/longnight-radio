@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCosmicOrb } from './cat.mjs';
+import { createCosmicOrb, createObserverOrb } from './cat.mjs';
 
 const orbGeometry = new THREE.SphereGeometry(1, 24, 18);
 const frameUnit = new THREE.BoxGeometry(1, 1, 1);
@@ -12,6 +12,26 @@ function material(color, roughness = .62, metalness = 0) {
 
 function flat(color, opacity = 1) {
   return new THREE.MeshBasicMaterial({ color, opacity, transparent: opacity < 1, depthWrite: opacity === 1, toneMapped: false });
+}
+
+function irisGeometry() {
+  const geometry = orbGeometry.clone();
+  const position = geometry.getAttribute('position');
+  const upper = new THREE.Color(0x453259);
+  const middle = new THREE.Color(0x9c81d5);
+  const lower = new THREE.Color(0x90e7e5);
+  const color = new THREE.Color();
+  const colors = [];
+  for (let index = 0; index < position.count; index += 1) {
+    const y = position.getY(index);
+    if (y < 0) color.copy(lower).lerp(middle, y + 1);
+    else color.copy(middle).lerp(upper, y);
+    const edge = Math.max(0, (Math.abs(position.getX(index)) - .70) / .30);
+    color.lerp(upper, edge * .36);
+    colors.push(color.r, color.g, color.b);
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return geometry;
 }
 
 function mesh(parent, geometry, surface, x = 0, y = 0, z = 0) {
@@ -160,8 +180,9 @@ function makeMentor(parent) {
   const lapel = material(0x435c7c, .42);
   const stitch = material(0x536a83);
   const shirt = material(0xe8eeed);
-  const tie = material(0x28318a, .4);
+  const tie = material(0x293644, .4);
   const accent = material(0xe2c37c, .48, .48);
+  const gloves = material(0x26303a, .78);
 
   for (const side of [-1, 1]) {
     const pant = band(figure, dark, side * .192, .475, 0, .148, .116, .91, .79);
@@ -196,7 +217,7 @@ function makeMentor(parent) {
     ellipsoid(arm, navy, 0, -.168, 0, .146, .311, .138);
     band(arm, navy, 0, -.404, .005, .119, .089, .29, .95);
     band(arm, shirt, 0, -.542, .005, .086, .081, .05);
-    ellipsoid(arm, material(0xd7e7cf), .006, -.606, .032, .077, .090, .066);
+    ellipsoid(arm, gloves, .006, -.606, .032, .077, .090, .066);
     ellipsoid(arm, accent, side * -.046, -.471, .091, .014, .014, .011);
     return arm;
   });
@@ -208,7 +229,7 @@ function makeMentor(parent) {
   box(slate, accent, 0, .132, .031, .078, .031, .016);
 
   const head = group(figure, 0, 2.384, 0);
-  const orb = createCosmicOrb('green', { orbital: false });
+  const orb = createCosmicOrb('green', { orbital: false, animatedEyes: true });
   orb.group.scale.setScalar(.936);
   head.add(orb.group);
   const neckGlint = pendant(head, accent, 0, -.477, .158, .049);
@@ -224,6 +245,7 @@ function makeMentor(parent) {
     head.rotation.x = pose === 'sigh' ? .091 : 0;
     head.position.y = 2.384 + .014 * Math.sin(time * 1.86);
     orb.actor.scale.y = 1 + (active ? .029 * Math.sin(time * 4.3) : .01 * Math.sin(time * 1.8));
+    orb.lookAt(pose === 'note' ? .32 : 0, pose === 'note' ? -.38 : 0, pose === 'sigh' ? .62 : 1);
     const offer = pose === 'note' || pose === 'pleased';
     arms[0].rotation.set(pose === 'tie' ? -.91 : -.051, 0, pose === 'tie' ? .39 : -.15);
     arms[1].rotation.set(offer ? -1.15 : pose === 'shock' ? -.35 : -.069, 0, offer ? -.24 : .18);
@@ -252,7 +274,7 @@ function makeTech(parent) {
   root.name = '蓝色技术猫 · 工程师兼店主';
   shadow(root, 1.6);
   const body = group(root, 0, 1.57, .036);
-  const tech = createCosmicOrb('blue', { goggles: true, orbital: true });
+  const tech = createCosmicOrb('blue', { goggles: true, orbital: true, animatedEyes: true });
   tech.group.scale.setScalar(1.05);
   body.add(tech.group);
   const brass = material(0xdbb06c, .43, .40);
@@ -283,6 +305,7 @@ function makeTech(parent) {
     body.position.y = 1.57 + (eager ? .1 : 0) + .063 * Math.sin(time * 1.96);
     body.rotation.z = .05 * Math.sin(time * 1.4) + (eager ? -.172 : repairing ? .104 : -.049);
     tech.actor.scale.y = 1 + .034 * Math.sin(time * (active ? 4.2 : 1.91));
+    tech.lookAt(repairing ? .66 : .10, repairing ? -.44 : 0, eager ? .78 : 1);
     tool.rotation.z = repairing ? -.94 + .31 * Math.sin(time * 2.3) : -.24;
     tool.position.set(.46, repairing ? -.140 : -.047, .235);
     tech.spark.position.x = .634 * Math.cos(time * .82);
@@ -298,24 +321,31 @@ function makeChief(parent) {
   shadow(root, 1.35);
   const skin = material(0xffdfd0, .77);
   const skinLight = material(0xffeae1, .77);
-  skinLight.emissive.setHex(0xad6359);
-  skinLight.emissiveIntensity = .20;
+  skin.emissive.setHex(0xffd8c9);
+  skin.emissiveIntensity = .15;
+  skinLight.emissive.setHex(0xffdfd6);
+  skinLight.emissiveIntensity = .35;
   const ink = material(0x242838, .66);
   const silver = material(0xe8eaf3, .48, .04);
   const glint = material(0xf8f7fd, .32, .02);
   const silverShadow = material(0xa5a8ca, .55);
   const white = material(0xf4f4ea, .5);
+  white.emissive.setHex(0xc0c8db);
+  white.emissiveIntensity = .16;
   const whiteGray = material(0xd0d8e5, .49);
   const blue = material(0x88a7e9, .43, .21);
   const lime = material(0xb9df7a, .54);
+  const beltGreen = material(0x679b68, .47);
   const gold = material(0xffd26f, .4, .4);
+  const stockings = material(0xf3ae7a, .74);
+  const pink = material(0xffabbf, .48);
 
   for (const side of [-1, 1]) {
-    band(figure, whiteGray, side * .156, .557, 0, .102, .084, .788, .90);
-    band(figure, ink, side * .153, .372, .007, .104, .093, .42, .93);
-    band(figure, whiteGray, side * .155, .560, .003, .109, .109, .045, .83);
-    ellipsoid(figure, white, side * .163, .106, .079, .114, .117, .171);
-    box(figure, ink, side * .16, .039, .108, .219, .030, .282);
+    band(figure, skin, side * .156, .811, 0, .095, .101, .304, .89);
+    band(figure, stockings, side * .153, .390, .007, .107, .085, .68, .93);
+    for (const y of [.625, .679]) band(figure, white, side * .153, y, .007, .108, .108, .022, .93);
+    ellipsoid(figure, stockings, side * .163, .104, .077, .105, .102, .158);
+    box(figure, stockings, side * .16, .039, .103, .203, .025, .264);
   }
   const body = group(figure, 0, 1.110, .007);
   pleatedSkirt(body, white);
@@ -330,18 +360,28 @@ function makeChief(parent) {
   for (const side of [-1, 1]) {
     pipe(body, ink, .020, [[side * .164, .603, .207], [side * .123, .361, .247], [side * .101, .132, .216]]);
     box(body, whiteGray, side * .132, .415, .253, .057, .035, .015);
+    plate(body, white, [[side * .046, .159], [side * .268, .169], [side * .328, -.129], [side * .350, -.355],
+      [side * .151, -.401], [side * .091, -.218]], .037, .248);
+    pipe(body, ink, .014, [[side * .073, .162, .292], [side * .091, -.080, .293], [side * .151, -.396, .287]]);
+    plate(body, ink, [[side * .131, -.263], [side * .331, -.234], [side * .350, -.355], [side * .151, -.401]], .014, .290);
+    pipe(body, beltGreen, .014, [[side * .156, -.392, .306], [side * .249, -.374, .307], [side * .348, -.351, .305]]);
   }
   band(body, skin, 0, .828, -.016, .103, .101, .196, .88);
   band(body, blue, 0, .882, -.016, .110, .110, .055, .916);
-  box(body, white, 0, .885, .092, .100, .043, .019);
+  box(body, pink, 0, .885, .092, .134, .044, .019);
+  ellipsoid(body, white, 0, .885, .110, .043, .026, .017);
   box(body, blue, 0, .885, .105, .061, .024, .014);
 
   const arms = [-1, 1].map(side => {
     const arm = group(body, side * .378, .587, 0);
-    ellipsoid(arm, white, 0, -.235, 0, .138, .305, .149);
-    band(arm, ink, 0, -.450, .009, .104, .093, .078, .99);
-    band(arm, whiteGray, 0, -.50, .009, .09, .089, .026, .98);
-    ellipsoid(arm, skin, -.015, -.557, .027, .069, .104, .070);
+    ellipsoid(arm, white, 0, -.205, 0, .155, .325, .158);
+    band(arm, beltGreen, 0, -.374, .006, .148, .142, .055, .98);
+    box(arm, ink, .049, -.373, .149, .065, .068, .017);
+    box(arm, beltGreen, .049, -.373, .161, .045, .037, .013);
+    ellipsoid(arm, white, 0, -.488, 0, .166, .164, .160);
+    band(arm, beltGreen, 0, -.568, .008, .156, .146, .050, .98);
+    band(arm, whiteGray, 0, -.629, .010, .129, .121, .034, .98);
+    ellipsoid(arm, skin, -.015, -.657, .041, .065, .070, .065);
     for (let i = 0; i < 3; i += 1) box(arm, whiteGray, side * .104, -.177 - .073 * i, .083, .020, .035, .018);
     return arm;
   });
@@ -355,16 +395,17 @@ function makeChief(parent) {
   const face = mesh(head, new THREE.LatheGeometry(profile.getPoints(36), 48), skinLight, 0, -.031, .058);
   face.scale.z = .80;
 
+  const iris = irisGeometry();
+  const irisSurface = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   for (const side of [-1, 1]) {
     const eye = group(head, side * .168, -.039, .329);
     eye.rotation.y = side * .18;
     ellipsoid(eye, flat(0x534761), 0, .002, 0, .118, .076, .025);
     ellipsoid(eye, flat(0xf8f5ff), 0, -.009, .014, .106, .057, .024);
-    ellipsoid(eye, flat(0xa9b8f5), side * -.008, -.005, .035, .052, .059, .018);
-    ellipsoid(eye, flat(0x7779c8), side * -.005, .010, .047, .044, .044, .010);
-    ellipsoid(eye, flat(0x4e527c), side * -.007, .003, .057, .018, .030, .015);
+    mesh(eye, iris, irisSurface, side * -.007, -.006, .054).scale.set(.059, .067, .015);
+    ellipsoid(eye, flat(0x534268), side * -.007, .003, .067, .015, .031, .010);
     ellipsoid(eye, flat(0xffffff), -.020, .029, .066, .019, .016, .007);
-    ellipsoid(eye, flat(0xe2ebff), .020, -.028, .061, .009, .008, .006);
+    ellipsoid(eye, flat(0xe2ebff), .020, -.028, .069, .009, .008, .006);
     pipe(eye, flat(0x3c364a), .014, [[-.116, .006, .023], [-.080, .042, .034], [0, .059, .037],
       [.075, .038, .036], [.112, .012, .025]]);
     pipe(eye, flat(0x3c364a), .009, [[side * .087, .026, .035], [side * .116, .048, .031], [side * .127, .068, .028]]);
@@ -402,8 +443,22 @@ function makeChief(parent) {
   ellipsoid(pin, lime, 0, 0, 0, .048, .031, .022);
   ellipsoid(pin, lime, -.032, .020, 0, .015, .022, .013).rotation.z = .29;
   ellipsoid(pin, lime, .031, .020, 0, .014, .021, .013).rotation.z = -.29;
-  pipe(hair, blue, .014, [[.290, .454, -.035], [.412, .496, -.082], [.60, .339, -.066], [.697, .223, -.073]]);
-  pendant(hair, gold, .697, .224, -.073, .074);
+  pipe(hair, beltGreen, .008, [[-.224, .507, .018], [-.351, .540, .016], [-.485, .524, .016],
+    [-.592, .461, .016]]);
+  const star = Array.from({ length: 10 }, (_, index) => {
+    const angle = Math.PI / 2 + index * Math.PI / 5;
+    const radius = index % 2 === 0 ? .057 : .027;
+    return [-.592 + radius * Math.cos(angle), .461 + radius * Math.sin(angle)];
+  });
+  plate(hair, gold, star, .014, .014);
+  pipe(hair, beltGreen, .008, [[.244, .498, .018], [.318, .591, .018], [.405, .674, .018], [.464, .707, .018]]);
+  ellipsoid(hair, lime, .464, .707, .021, .063, .029, .013).rotation.z = .62;
+  for (const side of [-1, 1]) {
+    pipe(figure, silver, .015, [[side * .352, 2.428, -.180], [side * .632, 1.971, -.276],
+      [side * .759, 1.352, -.316], [side * .607, .806, -.328], [side * .526, .679, -.301]]);
+    pipe(figure, side > 0 ? blue : lime, .012, [[side * .341, 2.502, -.192], [side * .602, 2.465, -.172],
+      [side * .703, 2.307, -.143], [side * .607, 2.156, -.095], [side * .389, 2.167, -.061]]);
+  }
 
   function animate({ pose, time, active, step }) {
     const upset = pose === 'angry' || pose === 'annoyed';
@@ -445,7 +500,7 @@ function makeRookie(parent) {
   const root = group(parent);
   root.name = '一般路过宇宙猫 · 值班观测员';
   shadow(root, 1.32);
-  const orb = createCosmicOrb('green');
+  const orb = createObserverOrb();
   orb.group.position.y = .95;
   root.add(orb.group);
   const flattened = makePaperCat(root, material(0xc5bb7a), true, true);
@@ -457,6 +512,7 @@ function makeRookie(parent) {
     orb.actor.scale.y = (pose === 'thirst' ? .88 : pose === 'woozy' ? .95 : 1) + .022 * Math.sin(time * 2.3);
     orb.group.position.y = .95 + .046 * Math.sin(time * 2.25);
     orb.group.rotation.z = pose === 'woozy' ? .23 + .05 * Math.sin(time * 1.96) : .07;
+    orb.lookAt(.10 * Math.sin(time * 1.3), pose === 'listen' ? .35 : 0, pose === 'dry' ? .52 : 1);
   }
   return { root, animate };
 }

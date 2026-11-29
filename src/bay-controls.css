@@ -1,0 +1,104 @@
+#repair-controls { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 6px; }
+#repair-controls[hidden], #repair-report[hidden], #repair-connections[hidden] { display: none; }
+#repair-controls #repair-button { justify-self: end; min-height: 27px; padding: 3px 12px; font-size: 11px; }
+#repair-controls #module-row { gap: 5px; }
+#repair-controls .bay-tab {
+  flex: 1 1 0; position: relative; display: flex; align-items: center; gap: 5px;
+  min-height: 48px; padding: 3px 11px 4px 3px; overflow: hidden;
+  background: #e6e9dc; border: 1px solid #889789; color: #34443e; border-radius: 5px;
+}
+#repair-controls .bay-model {
+  display: block; flex: none; width: 43px; height: 43px; object-fit: contain;
+  border-radius: 3px; background: radial-gradient(ellipse at 50% 72%, #c9d5c5 18%, transparent 69%);
+}
+#repair-controls .bay-tab[data-state="current"] {
+  background: #233c3d; color: #f5f8e6; border-color: #1e3536;
+  box-shadow: inset 0 -3px var(--unit-tint);
+}
+#repair-controls .bay-tab[data-state="current"] .bay-model { background: radial-gradient(ellipse at 50% 66%, #80988a 0%, #314947 65%); }
+#repair-controls .bay-tab:enabled:hover { background: #345151; }
+#repair-controls .bay-label { display: grid; min-width: 0; gap: 2px; text-align: left; }
+#repair-controls .bay-label small {
+  color: #516451; font: 750 9px/1 ui-monospace, monospace; letter-spacing: .09em;
+}
+#repair-controls .bay-label b { font-size: 12px; line-height: 1.2; overflow-wrap: anywhere; }
+#repair-controls .bay-tab[data-state="current"] small { color: var(--unit-tint); }
+#repair-controls .bay-tab[data-state="waiting"] .bay-model { filter: saturate(.5); }
+#repair-controls .bay-led {
+  position: absolute; top: 5px; right: 5px; width: 5px; height: 5px;
+  border: 1px solid #819185; border-radius: 50%;
+}
+#repair-controls .bay-tab[data-state="current"] .bay-led { background: var(--unit-tint); border-color: var(--unit-tint); }
+#repair-controls .bay-tab[data-state="complete"] .bay-led {
+  width: auto; height: auto; border: 0; color: #4c662f; font: 900 11px/1 sans-serif;
+}
+#repair-controls[data-inspecting="true"] .bay-tab { min-height: 37px; }
+#repair-controls[data-inspecting="true"] .bay-model { width: 32px; height: 32px; }
+.controls:has(#repair-controls[data-inspecting="true"]:not([hidden])) #control-copy { display: none; }
+#repair-report { border: 0; margin-top: 5px; }
+#repair-report .diagnosis {
+  padding: 6px 9px; margin: 0 0 5px; border-left: 3px solid #768679;
+  color: #253934; background: #e5ebdd; line-height: 1.47;
+}
+#repair-connections { color: #40544a; font-weight: 650; }
+#repair-options { position: relative; gap: 5px; }
+#repair-options[data-kind="wire"], #repair-options[data-kind="screw"] {
+  border: 1px solid #314549; border-radius: 5px; padding: 6px;
+  background-color: #3e5351;
+  background-image: radial-gradient(#77908a 0.65px, transparent .85px);
+  background-size: 7px 7px;
+}
+#repair-options[data-kind="wire"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: clamp(28px, 12%, 76px); }
+#repair-options .patch-terminal {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  min-height: 31px; min-width: 0; padding: 4px 7px; border: 1px solid #91a59a; border-radius: 3px;
+  background: #dbe2d5; color: #233a36; font-weight: 800; box-shadow: inset 0 -2px #b4c0b0;
+}
+#repair-options .patch-terminal[data-terminal="port"] { flex-direction: row-reverse; font-family: ui-monospace, monospace; }
+#repair-options .patch-terminal:disabled { opacity: 1; color: #65746c; background: #d0d8cd; }
+#repair-options .patch-terminal[data-attached="true"] { color: #354c3e; }
+#repair-options .patch-terminal[aria-pressed="true"] { background: #fbf3d7; outline: 2px solid var(--unit-tint); outline-offset: 0; }
+#repair-options .patch-jack {
+  width: 14px; height: 14px; flex: none; border-radius: 50%;
+  background: #344346; border: 3px solid var(--lead-color); box-shadow: 0 0 0 1px #47615c;
+}
+#repair-options .patch-terminal[aria-pressed="true"] .patch-jack { background: #fff7d0; }
+#repair-options .patch-cords { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#repair-options[data-kind="screw"] { gap: 5px 12%; }
+#repair-options .plate-fastener {
+  display: flex; align-items: center; justify-content: flex-start; gap: 9px;
+  min-height: 32px; padding: 3px 8px; color: #30433e; background: #e2e5d7;
+  border: 1px solid #a4b3a6; border-radius: 11px 4px 4px 11px;
+}
+#repair-options .plate-fastener:nth-child(even) { flex-direction: row-reverse; border-radius: 4px 11px 11px 4px; }
+#repair-options .plate-fastener:disabled { background: #d9e7bd; color: #475b36; opacity: 1; }
+#repair-options .bolt-head {
+  position: relative; display: block; width: 19px; height: 19px; flex: none;
+  border-radius: 50%; border: 2px solid #526763; background: linear-gradient(145deg, #fffbdc, #90a59c);
+  box-shadow: 0 1px 1px #425f51;
+}
+#repair-options .bolt-head::before {
+  content: ''; position: absolute; inset: 6px 1px; background: #455c5c; border-radius: 2px; transform: rotate(-35deg);
+}
+#repair-options .plate-fastener:disabled .bolt-head::before { transform: rotate(49deg); }
+#repair-options .bay-selector {
+  min-height: 36px; white-space: normal; border: 1px solid #91a098; border-bottom: 3px solid #73857a;
+  border-radius: 4px; color: #2c413b; background: #ecf0e4;
+}
+#repair-options .subtle:enabled:hover { background-color: #fbf4dc; }
+#repair-report[data-response="wrong"] .diagnosis { border-left-color: #b15a44; }
+#repair-report[data-response="progress"] .diagnosis { border-left-color: #56805c; }
+#repair-report[data-response="progress"] .repair-feedback { color: #405f43; }
+@media (max-width: 690px) {
+  .controls:has(#repair-controls:not([hidden])) {
+    bottom: max(111px, calc(env(safe-area-inset-bottom) + 106px));
+  }
+  #repair-controls .bay-model { width: 33px; height: 33px; }
+  #repair-controls .bay-tab { gap: 3px; min-height: 40px; padding: 3px 6px 4px 1px; }
+  #repair-controls .bay-label b { font-size: 11px; }
+  #repair-controls .bay-label small { font-size: 8px; }
+  #repair-controls .bay-led { right: 3px; top: 3px; width: 4px; height: 4px; }
+  #repair-controls[data-inspecting="true"] .bay-model { width: 28px; height: 28px; }
+  #repair-controls #module-row { gap: 3px; }
+  #repair-options .patch-terminal, #repair-options .plate-fastener { min-height: 32px; }
+}

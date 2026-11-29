@@ -16,6 +16,7 @@ function seededRandom(seed) {
 let context;
 let master;
 let voice;
+const cueVoices = new Set();
 
 export async function enableAudio() {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -25,10 +26,17 @@ export async function enableAudio() {
     context ??= new AudioContext();
     if (!master) {
       master = context.createGain();
-      master.gain.value = 0.48;
-      master.connect(context.destination);
+      master.gain.value = .48;
+      const limiter = context.createDynamicsCompressor();
+      limiter.threshold.value = -17;
+      limiter.knee.value = 10;
+      limiter.ratio.value = 5;
+      limiter.attack.value = .005;
+      limiter.release.value = .15;
+      master.connect(limiter).connect(context.destination);
     }
     if (context.state !== 'running') await context.resume();
+    master.gain.setTargetAtTime(.48, context.currentTime, .008);
     return context.state === 'running';
   } catch {
     return false;
@@ -36,6 +44,14 @@ export async function enableAudio() {
 }
 
 export function silenceAudio() {
+  stopSignal();
+  if (!master) return;
+  const time = context.currentTime;
+  master.gain.setTargetAtTime(.0001, time, .008);
+  for (const cue of cueVoices) cue.gain.setTargetAtTime(.0001, time, .008);
+}
+
+function stopSignal() {
   if (!voice) return;
   const time = context.currentTime;
   voice.gain.gain.cancelScheduledValues(time);
@@ -53,7 +69,7 @@ function eventSeed(eventId) {
 export function playSignal(kind, eventId) {
   if (context?.state !== 'running' || !master) return false;
 
-  silenceAudio();
+  stopSignal();
   const pattern = notes[kind] ?? notes.observation;
   const seed = eventSeed(eventId);
   const random = seededRandom(seed * 7333);
@@ -122,55 +138,93 @@ export function playSignal(kind, eventId) {
   return true;
 }
 
+const strike = (at, span, from, to = from, type = 'sine') => ({ at, span, from, to, type });
+const texture = (level, band, span, flutter = 0) => ({ level, band, span, flutter });
 const cues = {
-  static: { duration: .57, low: 85, high: 128, color: 1380, hiss: .31 },
-  door: { duration: .30, low: 122, high: 55, color: 260, hiss: .31 },
-  clink: { duration: .28, low: 1480, high: 710, color: 2300, hiss: .073 },
-  impact: { duration: .23, low: 98, high: 47, color: 350, hiss: .28 },
-  overheat: { duration: .48, low: 698, high: 396, color: 980, hiss: .18 },
-  chime: { duration: .28, low: 702, high: 895, color: 2900, hiss: .04 },
-  whisper: { duration: .88, low: 54, high: 47, color: 1120, hiss: .22 },
+  static: { tones: [strike(.045, .21, 85, 132, 'triangle')], noise: texture(.39, 1600, .33, 14), level: .19 },
+  door: { tones: [strike(0, .09, 116, 63, 'triangle'), strike(.16, .09, 154, 79)], noise: texture(.38, 410, .27), level: .21 },
+  clink: { tones: [strike(0, .08, 1320, 1040), strike(.025, .11, 2480, 2450)], noise: texture(.20, 2700, .07), level: .14 },
+  impact: { tones: [strike(0, .24, 92, 49, 'triangle'), strike(.02, .10, 150, 62)], noise: texture(.50, 380, .16), level: .23 },
+  overheat: { tones: [strike(0, .24, 370, 215, 'sawtooth'), strike(.18, .22, 285, 149, 'triangle')], noise: texture(.60, 1050, .43, 18), level: .14 },
+  chime: { tones: [strike(0, .13, 554), strike(.075, .18, 698)], level: .10 },
+  whisper: { tones: [strike(.1, .62, 69, 56, 'triangle')], noise: texture(.42, 940, .86, 5), level: .065, attack: .18 },
+  start: { tones: [strike(0, .11, 330), strike(.08, .12, 440), strike(.16, .20, 660)], level: .15 },
+  advance: { tones: [strike(.03, .10, 220, 290, 'triangle'), strike(.12, .20, 740, 715)], noise: texture(.3, 1850, .16, 22), level: .12 },
+  panel: { tones: [strike(0, .063, 174, 95, 'triangle')], noise: texture(.38, 810, .10), level: .15 },
+  bolt: { tones: [strike(0, .058, 920, 470, 'triangle'), strike(.037, .082, 1900, 1150)], noise: texture(.36, 2650, .084), level: .16 },
+  wire: { tones: [strike(0, .060, 610, 270, 'triangle'), strike(.055, .125, 830, 925)], noise: texture(.28, 2380, .07), level: .15 },
+  reject: { tones: [strike(0, .13, 195, 122, 'triangle')], noise: texture(.26, 950, .12, 21), level: .17 },
+  service: { tones: [strike(0, .09, 329), strike(.09, .14, 493), strike(.18, .15, 659)], level: .16 },
+  power: { tones: [strike(0, .38, 109, 170, 'triangle'), strike(.08, .20, 220, 328), strike(.29, .24, 524, 525)], noise: texture(.46, 1380, .23, 12), level: .18 },
+  lock: { tones: [strike(0, .06, 445, 630)], noise: texture(.15, 2040, .083), level: .15 },
+  unlock: { tones: [strike(0, .14, 420, 221, 'triangle')], level: .12 },
+  drawer: { tones: [strike(0, .07, 200, 117, 'triangle')], noise: texture(.36, 920, .14, 11), level: .10 },
+  archive: { tones: [strike(.01, .075, 410, 270)], noise: texture(.70, 2950, .095), level: .095 },
+  buy: { tones: [strike(0, .069, 950, 780), strike(.075, .10, 1440, 1410), strike(.095, .15, 1840, 1800)], level: .13 },
+  hydrate: { tones: [strike(0, .083, 240, 470), strike(.06, .095, 355, 625), strike(.135, .12, 390, 700)], noise: texture(.28, 1280, .18, 13), level: .13 },
+  calm: { tones: [strike(.02, .21, 340, 335), strike(.075, .23, 482, 476)], noise: texture(.53, 2490, .13), level: .10 },
+  patch: { tones: [strike(0, .06, 210, 125, 'triangle'), strike(.055, .08, 970, 640, 'triangle')], noise: texture(.62, 1870, .15, 26), level: .12 },
+  handoff: { tones: [strike(0, .085, 320, 218, 'triangle'), strike(.10, .19, 553), strike(.20, .18, 830)], noise: texture(.35, 1710, .13), level: .13 },
+  check: { tones: [strike(0, .11, 172, 105, 'triangle'), strike(.10, .17, 460), strike(.26, .27, 690)], level: .15 },
+  missed: { tones: [strike(0, .14, 205, 165, 'triangle'), strike(.11, .20, 160, 107, 'triangle')], noise: texture(.27, 810, .25), level: .18 },
+  resolve: { tones: [strike(0, .24, 330), strike(.12, .26, 412), strike(.24, .35, 494), strike(.40, .31, 660)], level: .12 },
 };
 
 export function playCue(name) {
   if (context?.state !== 'running' || !master || !cues[name]) return false;
   const cue = cues[name];
   const now = context.currentTime;
-  const stopAt = now + cue.duration;
   const output = context.createGain();
-  output.gain.setValueAtTime(.0001, now);
-  output.gain.exponentialRampToValueAtTime(.18, now + (name === 'whisper' ? .18 : .018));
-  output.gain.exponentialRampToValueAtTime(.0001, stopAt);
+  output.gain.value = cue.level;
   output.connect(master);
-
-  const oscillator = context.createOscillator();
-  oscillator.type = name === 'static' || name === 'overheat' ? 'triangle' : 'sine';
-  oscillator.frequency.setValueAtTime(cue.low, now);
-  oscillator.frequency.exponentialRampToValueAtTime(cue.high, stopAt);
-  oscillator.connect(output);
-  oscillator.start(now);
-  oscillator.stop(stopAt);
-
-  const source = context.createBufferSource();
-  const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * cue.duration), context.sampleRate);
-  const samples = buffer.getChannelData(0);
-  const random = seededRandom(eventSeed(name));
-  for (let i = 0; i < samples.length; i += 1) {
-    const pulse = .4 + .6 * Math.sin(i / context.sampleRate * (name === 'whisper' ? 15 : 63)) ** 2;
-    samples[i] = (random() * 2 - 1) * cue.hiss * pulse;
-  }
-  source.buffer = buffer;
-  const filter = context.createBiquadFilter();
-  filter.type = 'bandpass';
-  filter.frequency.value = cue.color;
-  filter.Q.value = .65;
-  source.connect(filter).connect(output);
-  source.start(now);
-  source.onended = () => {
-    oscillator.disconnect();
+  cueVoices.add(output);
+  let pending = cue.tones.length + Number(Boolean(cue.noise));
+  const ended = (source, ...nodes) => {
     source.disconnect();
-    filter.disconnect();
-    output.disconnect();
+    for (const node of nodes) node.disconnect();
+    pending -= 1;
+    if (!pending) {
+      output.disconnect();
+      cueVoices.delete(output);
+    }
   };
+  for (const tone of cue.tones) {
+    const start = now + tone.at;
+    const stop = start + tone.span;
+    const oscillator = context.createOscillator();
+    const envelope = context.createGain();
+    oscillator.type = tone.type;
+    oscillator.frequency.setValueAtTime(tone.from, start);
+    oscillator.frequency.exponentialRampToValueAtTime(tone.to, stop);
+    envelope.gain.setValueAtTime(.0001, start);
+    envelope.gain.exponentialRampToValueAtTime(.73, start + (cue.attack ?? .01));
+    envelope.gain.exponentialRampToValueAtTime(.0001, stop);
+    oscillator.connect(envelope).connect(output);
+    oscillator.onended = () => ended(oscillator, envelope);
+    oscillator.start(start);
+    oscillator.stop(stop);
+  }
+  if (cue.noise) {
+    const { span, band, level, flutter } = cue.noise;
+    const source = context.createBufferSource();
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * span), context.sampleRate);
+    const samples = buffer.getChannelData(0);
+    const random = seededRandom(eventSeed(name));
+    for (let i = 0; i < samples.length; i += 1) {
+      const time = i / context.sampleRate;
+      const attack = Math.min(1, time / (cue.attack ?? .008));
+      const decay = (1 - time / span) ** 1.7;
+      const pulse = flutter ? .46 + .54 * Math.sin(time * flutter * Math.PI) ** 2 : 1;
+      samples[i] = (random() * 2 - 1) * level * attack * decay * pulse;
+    }
+    source.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = band;
+    filter.Q.value = .8;
+    source.connect(filter).connect(output);
+    source.onended = () => ended(source, filter);
+    source.start(now);
+  }
   return true;
 }

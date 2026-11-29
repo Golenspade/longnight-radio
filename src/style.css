@@ -280,10 +280,14 @@ progress::-moz-progress-bar { background: repeating-linear-gradient(90deg, #6876
 .player-body { display: flex; align-items: center; gap: 7px; padding: 4px 8px 5px 4px; background: var(--paper); }
 .portrait {
   display: grid; place-items: center; flex: none; isolation: isolate;
+  position: relative;
   width: 89px; height: 65px; border: 1px solid #677066;
   background: radial-gradient(ellipse at 72% 28%, #f2f6d6 0, transparent 52%), repeating-linear-gradient(0deg, #6a9eb32b 0 1px, transparent 1px 4px), var(--lagoon);
 }
 .portrait img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.portrait canvas { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; }
+.portrait[data-render="webgl"] canvas { visibility: visible; }
+.portrait[data-render="webgl"] img { visibility: hidden; }
 .player-data { display: grid; gap: 3px; min-width: 87px; }
 .player-name { font-size: 12px; font-weight: 900; white-space: nowrap; }
 .player-status { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--dim); white-space: nowrap; }

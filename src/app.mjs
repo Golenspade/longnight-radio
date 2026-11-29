@@ -1,5 +1,8 @@
 import './style.css';
 import './campaign.css';
+import './service-ui.css';
+import { createServiceUI } from './service-ui.mjs';
+import { renderBayControls } from './bay-controls.mjs';
 import { createSideRadio } from './radio.mjs';
 import { clips, songs } from './radio-library.mjs';
 import { characters, chapters, drops, gear, numberNotes, outcomes, supplies } from './campaign-data.mjs';
@@ -11,6 +14,7 @@ import {
   startCapture, startShift, stationMood, submittedThisCycle, submitSignals, tuneComplete, tuneDial, turnRate, useItem, useOrdinaryBand,
 } from './campaign.mjs';
 import { createWorld } from './world.mjs';
+import { mountPlayerPortrait } from './player-portrait.mjs';
 import { enableAudio, playCue, playSignal, silenceAudio } from './audio.mjs';
 import { legacySaveKey, restoreSave, saveKey } from './game.mjs';
 import { stages as oldChapters } from './story.mjs';
@@ -48,6 +52,7 @@ try {
 let world;
 let camera = 'station';
 let repairLead = '';
+let bayReaction = null;
 let feedback = '';
 let flashUntil = 0;
 let impactUntil = 0;
@@ -92,6 +97,8 @@ const node = (tag, className, text) => {
   if (text != null) item.textContent = text;
   return item;
 };
+const serviceUI = createServiceUI(node);
+const serviceKinds = new Set(['shop', 'bag', 'handoff', 'archive', 'record', 'radio-gallery', 'legacy', 'endings', 'ending', 'gallery']);
 
 function button(copy, onClick, style = 'subtle', disabled = false) {
   const item = node('button', style, copy);
@@ -105,6 +112,10 @@ function notice(copy) {
   clearTimeout(noticeTimer);
   $('notice').replaceChildren(node('div', 'notice-line', copy));
   noticeTimer = setTimeout(() => $('notice').replaceChildren(), 3000);
+}
+
+function sfx(name) {
+  if (state.options.sound) playCue(name);
 }
 
 function readRevision(raw) {
@@ -187,6 +198,7 @@ function renderNarrative(scene) {
   if (!scene) return;
   const { line, page, length, image, choice } = scene;
   const character = characters[line.speaker];
+  $('dialogue').dataset.guide = String(state.stage === 0 && ['intro', 'banter', 'banter-0', 'banter-1', 'power-on'].includes(scene.id));
   setText($('speaker-name'), character.name);
   setText($('speaker-role'), character.role);
   setText($('dialogue-step'), `${digits(page + 1)} / ${digits(length)}`);
@@ -198,8 +210,10 @@ function renderNarrative(scene) {
   setImage($('dialogue-portrait'), `${assets}portraits/${line.speaker}-${line.pose}.webp`);
   $('scene-art').hidden = !image;
   if (image) setImage($('scene-image'), `${assets}${image}.webp`);
-  const cue = line.cue ?? (page > 0 && page % 6 === 0 ? 'chime' : null);
-  if (cue && state.options.sound) playCue(cue);
+  const arrivalCue = page === 0 && (['pass', 'secondPass', 'lastPass'].includes(scene.id) ? 'check'
+    : scene.id === 'ending' && state.result !== 'bad' ? 'resolve' : null);
+  const cue = line.cue ?? (arrivalCue || (page > 0 && page % 6 === 0 ? 'chime' : null));
+  if (cue) sfx(cue);
   if (cue === 'impact') impactUntil = performance.now() + 650;
   if (!$('modal').open) (choice ? $('dialogue-options').firstElementChild : $('dialogue-next'))?.focus({ preventScroll: true });
 }
@@ -274,6 +288,7 @@ function renderHud(scene) {
 
 function openBay(index) {
   if (!inspectBay(state, index)) return;
+  sfx('panel');
   feedback = '';
   repairLead = '';
   flashUntil = performance.now() + 350;
@@ -284,7 +299,11 @@ function openBay(index) {
 function doRepair(value) {
   const part = partToRepair(state);
   if (!part) return;
+  const index = state.module;
   const result = repairStep(state, value);
+  const count = part.steps.length;
+  const slot = part.kind === 'choice' ? (part.steps.indexOf(value) - (state.stage + index + 1) % count + count) % count : null;
+  bayReaction = { index, stage: state.stage, slot, action: result, until: performance.now() + 820 };
   repairLead = '';
   feedback = {
     wrong: part.kind === 'screw' ? '顺序错了，压板松开。按报告的顺序重新固定。' : '复测未通过，检查对应读数或插口标识。',
@@ -292,60 +311,33 @@ function doRepair(value) {
     fixed: '',
     linked: '这一路已经接好。',
   }[result] ?? '';
+  if (result === 'wrong') sfx('reject');
+  if (result === 'progress') sfx(part.kind === 'wire' ? 'wire' : 'bolt');
   if (result === 'fixed') {
     flashUntil = performance.now() + 420;
     notice(currentChapter(state).storm && state.module === 1 ? '低频互锁已解除 · 继续修复拾音链' : `${part.name} · 通过复测`);
-    if (state.options.sound) playSignal('fault', 'relay');
+    sfx(state.stage === 0 && state.phase === 'tune' ? 'power' : 'service');
   }
   changed();
+  if (state.queue.length || state.phase === 'end') return;
   if (result === 'fixed') {
     ($('repair-controls').hidden ? $('dial') : $('module-row').querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
+  } else {
+    $('repair-options').querySelector('button:enabled')?.focus({ preventScroll: true });
   }
 }
 
 function renderRepair() {
-  const chapter = currentChapter(state);
-  const part = partToRepair(state);
-  const index = state.module;
-  $('module-row').replaceChildren(...chapter.repairs.map((entry, bay) => {
-    const item = button(bay < index ? `✓ ${entry.name}` : entry.name, () => openBay(bay), 'module', bay !== index);
-    item.dataset.state = bay < index ? 'complete' : bay === index ? 'current' : 'waiting';
-    return item;
-  }));
-  $('repair-button').hidden = state.openBay;
-  $('repair-report').hidden = !state.openBay;
-  if (!state.openBay || !part) return;
-  setText($('diagnosis'), part.prompt);
-  setText($('repair-feedback'), feedback);
-  const options = $('repair-options');
-  const connections = $('repair-connections');
-  connections.hidden = part.kind !== 'wire';
-  options.dataset.kind = part.kind;
-  if (part.kind === 'wire') {
-    const pins = part.steps.map(item => item.split(' → '));
-    const attached = state.connected;
-    connections.replaceChildren(...pins.map(([lead, port]) => node('span', '', attached.includes(`${lead} → ${port}`) ? `✓ ${lead} → ${port}` : `${lead} → …`)));
-    const leadRow = node('div', 'connector-row');
-    for (const [lead, port] of pins) {
-      const item = button(lead, () => { repairLead = lead; renderControls(true); }, 'subtle', attached.includes(`${lead} → ${port}`));
-      item.setAttribute('aria-pressed', String(repairLead === lead));
-      leadRow.append(item);
-    }
-    const portRow = node('div', 'connector-row');
-    for (const port of [...pins.map(([, port]) => port).reverse(), 'TEST']) {
-      const disabled = !repairLead || attached.some(value => value.endsWith(` → ${port}`));
-      portRow.append(button(port, () => doRepair(`${repairLead} → ${port}`), 'subtle', disabled));
-    }
-    options.replaceChildren(leadRow, portRow);
-  } else if (part.kind === 'screw') {
-    connections.hidden = false;
-    connections.replaceChildren(node('span', '', `已拧紧 ${state.repairStep} / ${part.steps.length}`));
-    options.replaceChildren(...['左上', '右上', '左下', '右下'].map(position =>
-      button(position, () => doRepair(position), 'subtle', part.steps.slice(0, state.repairStep).includes(position))));
-  } else {
-    const sequence = part.steps.map((_, i) => part.steps[(i + state.stage + state.module + 1) % part.steps.length]);
-    options.replaceChildren(...sequence.map(label => button(label, () => doRepair(label))));
-  }
+  renderBayControls({
+    state, chapter: currentChapter(state), part: partToRepair(state), selected: repairLead,
+    feedback, response: feedback ? bayReaction?.action ?? '' : '', onOpen: openBay, onRepair: doRepair,
+    onLead(lead) {
+      repairLead = lead;
+      feedback = '';
+      renderControls(true);
+      $('repair-options').querySelector('[data-terminal="port"]:enabled')?.focus({ preventScroll: true });
+    },
+  });
 }
 
 const statusLabels = { search: '搜索中', locked: '窄峰已锁定', noise: '宽峰干扰', logged: '此路已捕获' };
@@ -498,7 +490,9 @@ function takeSignal() {
   const response = startCapture(state);
   if (response === 'tracking') {
     flashUntil = performance.now() + 500;
-    if (state.options.sound) playSignal('observation', 'tracking');
+    sfx('lock');
+  } else if (response === 'cancelled') {
+    sfx('unlock');
   } else if (response === 'noise' && performance.now() - lastInterference > 1800) {
     lastInterference = performance.now();
     if (state.options.sound) playSignal('fault', 'interference');
@@ -515,17 +509,30 @@ function choose(choice) {
 function makeDialog(kicker, title, build, kind) {
   const dialog = $('modal');
   const fresh = !dialog.open;
+  const sameView = !fresh && modalKind === kind;
+  const service = serviceKinds.has(kind);
+  const scroll = sameView && service ? dialog.scrollTop : 0;
+  const activeKey = sameView && service ? document.activeElement?.closest('[data-service-key]')?.dataset.serviceKey : null;
   const fragment = $('modal-template').content.cloneNode(true);
   const content = fragment.querySelector('#modal-body');
   setText(fragment.querySelector('#modal-kicker'), kicker);
   setText(fragment.querySelector('#modal-title'), title);
+  if (kind === 'shop') {
+    const balance = node('span', 'service-live-balance', `${state.coins} 星币`);
+    balance.setAttribute('aria-hidden', 'true');
+    fragment.querySelector('.modal-close').before(balance);
+  }
   build(content);
   if (fresh) modalTrigger = document.activeElement;
-  $('modal-content').replaceChildren(fragment);
   modalKind = kind;
+  dialog.dataset.kind = kind;
+  dialog.toggleAttribute('data-service', service);
+  $('modal-content').replaceChildren(fragment);
   if (fresh) dialog.showModal();
-  dialog.scrollTop = 0;
-  $('modal-title').focus({ preventScroll: true });
+  dialog.scrollTop = scroll;
+  const selected = activeKey ? content.querySelector(`[data-service-key="${CSS.escape(activeKey)}"]`) : null;
+  (selected?.querySelector('button:not(:disabled)') ?? selected ?? $('modal-title')).focus({ preventScroll: true });
+  if (service && !sameView) sfx(['shop', 'bag', 'handoff'].includes(kind) ? 'drawer' : 'archive');
 }
 
 function closeModal() {
@@ -568,18 +575,20 @@ function showHandoff() {
   if (currentScene(state) || ['arrival', 'end'].includes(state.phase)) return;
   makeDialog('RX–07 / 验收台', '交信号给西装前辈', body => {
     const pending = pendingSignals(state);
-    const multiplier = has(state, 'antenna') ? ' · 增幅天线 +30%' : '';
-    addText(body, `本轮已交 ${submittedThisCycle(state)} 条有效底片 · 共交 ${amountSubmitted(state)} 条${multiplier}`);
-    if (!pending.length) addText(body, '前辈把空验收袋推回来。录好新的底片再找他。');
-    else addList(body, '待验收', pending.map(key => itemRow(recordByKey(key).title,
-      state.records[key] === 'perfect' ? '精准录制' : '稳定录制', button('交这一条', () => handoff([key])))));
-    body.append(button('交全部底片', () => handoff(pending), 'primary', !pending.length));
+    const tally = [['本轮已交', submittedThisCycle(state)], ['共交', amountSubmitted(state)]];
+    if (has(state, 'antenna')) tally.push(['增幅天线', '+30%']);
+    body.append(serviceUI.summary(tally));
+    if (!pending.length) body.append(node('p', 'service-empty', '前辈把空验收袋推回来。录好新的底片再找他。'));
+    else body.append(serviceUI.shelf('待验收', pending.map(key => serviceUI.card({ key, title: recordByKey(key).title,
+      detail: state.records[key] === 'perfect' ? '精准录制' : '稳定录制', action: button('交这一条', () => handoff([key])) }))));
+    body.append(serviceUI.actions(button('交全部底片', () => handoff(pending), 'primary', !pending.length)));
   }, 'handoff');
 }
 
 function handoff(keys) {
   const result = submitSignals(state, keys);
   if (!result.accepted) return;
+  sfx('handoff');
   notice(`前辈已验收 ${result.accepted} 条 · +${result.paid} 星币`);
   changed(true);
 }
@@ -587,37 +596,74 @@ function handoff(keys) {
 function showShop() {
   if (state.stage < 1 || state.phase === 'end' || currentScene(state)) return;
   makeDialog('蓝色猫的百货摊', '技术猫商店', body => {
-    addText(body, `${state.coins} 星币 · 限量改装已买 ${state.owned.length} / ${gear.length}`);
-    addList(body, '常驻补给', supplies.map(item => itemRow(`${item.name} · ${item.price} 星币`,
-      `${item.effect} ${item.flavor}`, button('购买', () => buyItem(item.id), 'subtle', state.coins < item.price))));
-    addList(body, '限量改装', gear.map(item => {
-      const owned = has(state, item.id);
-      const locked = state.stage + 1 < item.chapter;
-      const copy = owned ? 'SOLD OUT' : locked ? `第 ${item.chapter} 关解锁` : '购买';
-      return itemRow(`${item.name} · ${item.price} 星币`, `${item.effect} ${item.flavor}`,
-        button(copy, () => buyItem(item.id), 'subtle', owned || locked || state.coins < item.price));
+    const overview = node('div', 'service-shop-overview');
+    const merchant = node('img', 'service-merchant');
+    merchant.src = `${assets}portraits/tech-smug.webp`;
+    merchant.alt = '';
+    overview.append(merchant, serviceUI.summary([['星币', state.coins], ['限量改装已买', `${state.owned.length} / ${gear.length}`]]));
+    body.append(overview);
+    const shelves = node('div', 'service-shelves');
+    const categories = [
+      serviceUI.shelf('常驻补给', supplies.map(shopCard), 'service-consumables'),
+      serviceUI.shelf('限量改装', gear.map(shopCard), 'service-upgrades'),
+    ];
+    const jump = serviceUI.actions(...categories.map(shelf => {
+      const heading = shelf.firstElementChild;
+      heading.tabIndex = -1;
+      return button(heading.textContent, () => {
+        shelf.scrollIntoView({ block: 'start' });
+        heading.focus({ preventScroll: true });
+      });
     }));
+    jump.classList.add('service-jump');
+    shelves.append(...categories);
+    body.append(jump, shelves);
   }, 'shop');
 }
+
+function shopCard(item) {
+  const owned = has(state, item.id);
+  const locked = state.stage + 1 < item.chapter;
+  const unavailable = state.coins < item.price;
+  const copy = owned ? 'SOLD OUT' : locked ? `第 ${item.chapter} 关解锁` : unavailable ? '星币不足' : '购买';
+  const action = button(copy, () => buyItem(item.id), 'subtle', owned || locked || unavailable);
+  if (!action.disabled) action.setAttribute('aria-label', `购买${item.name}`);
+  return serviceUI.card({ key: item.id, title: item.name, meta: `${item.price} 星币`, detail: item.effect,
+    flavor: item.flavor, action, state: owned ? 'owned' : locked ? 'locked' : unavailable ? 'insufficient' : 'available' });
+}
+
 function buyItem(id) {
   if (!buy(state, id)) return;
+  sfx('buy');
   changed(true);
 }
 
 function showBag() {
   makeDialog('RX–07 / 随身行囊', '补给与纸条', body => {
     const inventory = [...supplies, drops[0]].filter(item => state.stock[item.id]);
-    if (inventory.length) addList(body, '随身补给', inventory.map(item =>
-      itemRow(`${item.name} × ${state.stock[item.id]}`, item.flavor ?? item.effect,
-        button('使用', () => { if (useItem(state, item.id)) changed(true); }, 'subtle', state.phase === 'end'))));
-    else addText(body, '随身补给用完了。');
-    addList(body, '神秘数字纸条', numberNotes.map(note =>
-      itemRow(note.source, state.clues.includes(note.id) ? `${note.code} · ${note.clue}` : '尚未录到')));
+    body.append(serviceUI.summary([['含水量', `${Math.ceil(state.water)}%`], ['San', `${Math.ceil(state.san)}%`],
+      ['稳定度', `${Math.ceil(state.stability)}%`]]));
+    if (inventory.length) body.append(serviceUI.shelf('随身补给', inventory.map(item => {
+      const action = button('使用', () => {
+        if (!useItem(state, item.id)) return;
+        sfx(item.id === 'tape' ? 'patch' : item.id === 'mint' ? 'calm' : 'hydrate');
+        changed(true);
+      }, 'subtle', state.phase === 'end');
+      action.setAttribute('aria-label', `使用${item.name}`);
+      return serviceUI.card({ key: item.id, title: item.name, meta: `× ${state.stock[item.id]}`,
+        detail: item.effect, flavor: item.flavor, action, state: 'available' });
+    })));
+    else body.append(node('p', 'service-empty', '随身补给用完了。'));
+    body.append(serviceUI.shelf('神秘数字纸条', numberNotes.map(note => {
+      const found = state.clues.includes(note.id);
+      return serviceUI.card({ title: note.source, detail: found ? `${note.code} · ${note.clue}` : '尚未录到', state: found ? 'owned' : 'locked' });
+    })));
     if (state.notebook) {
-      addList(body, '调频笔记', [itemRow('奇异信号特征图谱',
-        '低底噪间有两段错拍。第八关见到漂动的窄峰时，用解码器保住原始触发点与尾段。纸角 0417。')]);
+      body.append(serviceUI.shelf('调频笔记', [serviceUI.card({ title: '奇异信号特征图谱',
+        detail: '低底噪间有两段错拍。第八关见到漂动的窄峰时，用解码器保住原始触发点与尾段。纸角 0417。' })]));
     }
-    if (state.owned.length) addList(body, '已安装改装', gear.filter(item => has(state, item.id)).map(item => itemRow(item.name, item.effect)));
+    if (state.owned.length) body.append(serviceUI.shelf('已安装改装', gear.filter(item => has(state, item.id))
+      .map(item => serviceUI.card({ title: item.name, detail: item.effect, state: 'owned' }))));
   }, 'bag');
 }
 
@@ -672,43 +718,69 @@ function showInterference() {
   }, 'glitch');
 }
 
-function showRecord(key) {
+function showRecord(key, returnToArchive = showArchive) {
   const record = recordByKey(key);
   if (!record) return;
   makeDialog(`CH ${digits(record.stage + 1)} / 接收底片`, record.title, body => {
-    addText(body, record.text);
-    if (record.clue) addText(body, '这段里的数字已夹进随身纸条。');
-    body.append(button('试听电波', async () => { if (await enableAudio()) playSignal(record.san ? 'mystery' : 'observation', key); }),
-      button('返回档案', showArchive));
+    const transcript = node('blockquote', 'service-transcript', record.text);
+    body.append(transcript);
+    if (record.clue) body.append(node('p', 'service-empty', '这段里的数字已夹进随身纸条。'));
+    body.append(serviceUI.actions(
+      button('试听电波', async () => { if (await enableAudio()) playSignal(record.san ? 'mystery' : 'observation', key); }, 'primary'),
+      button('返回档案', returnToArchive)));
   }, 'record');
 }
-function showArchive() {
+function showArchive(bookmark) {
   makeDialog('RX–07 / 观测档案', '信号档案', body => {
-    addText(body, `已记入 ${state.known.length} / ${allCampaignRecords.length} 条信号 · ${state.discovered.length} / ${Object.keys(outcomes).length} 个结局`);
-    const controls = node('div', 'task-actions');
-    controls.append(button('结局图鉴', showEndings), button('演出图鉴', showGallery), button('副电台切片', showRadioClips));
-    if (getLegacy().length) controls.append(button('上一版观测档案', showLegacy));
+    const legacy = getLegacy();
+    body.append(serviceUI.summary([['信号', `${state.known.length} / ${allCampaignRecords.length}`],
+      ['结局', `${state.discovered.length} / ${Object.keys(outcomes).length}`], ['副电台切片', `${state.heardRadio.length} / ${clips.length}`]]));
+    const controls = serviceUI.actions(button('结局图鉴', showEndings), button('演出图鉴', showGallery), button('副电台切片', showRadioClips));
+    if (legacy.length) controls.append(button('上一版观测档案', showLegacy));
     body.append(controls);
-    for (const [stage, chapter] of chapters.entries()) {
-      const records = allCampaignRecords.filter(record => record.stage === stage && state.known.includes(record.key));
-      if (records.length) addList(body, `${digits(stage + 1)} · ${chapter.name}`, records.map(record =>
-        itemRow(record.title, state.submitted.includes(record.key) ? '本班已验收' : '已收录', button('查看底片', () => showRecord(record.key)))));
+    const known = new Set(state.known);
+    const accepted = new Set(state.submitted);
+    const groups = chapters.map((chapter, stage) => ({ chapter, stage, records: allCampaignRecords.filter(record => record.stage === stage && known.has(record.key)) }))
+      .filter(group => group.records.length);
+    for (const [index, { chapter, stage, records }] of groups.entries()) {
+      const group = node('details', 'service-chapter');
+      group.dataset.chapter = stage;
+      group.open = bookmark?.openChapters?.includes(String(stage)) ?? index === groups.length - 1;
+      const name = node('summary', 'service-chapter-title');
+      name.append(node('span', '', digits(stage + 1)), node('strong', '', chapter.name), node('span', '', records.length));
+      const list = node('ul', 'service-list');
+      list.append(...records.map(record => {
+        const submitted = accepted.has(record.key);
+        return serviceUI.card({ key: record.key, title: record.title, detail: submitted ? '本班已验收' : '已收录',
+          state: submitted ? 'owned' : 'available', action: button('查看底片', () => {
+            const openChapters = Array.from(body.querySelectorAll('details[open]'), entry => entry.dataset.chapter);
+            const scroll = $('modal').scrollTop;
+            showRecord(record.key, () => showArchive({ openChapters, scroll, key: record.key }));
+          }) });
+      }));
+      group.append(name, list);
+      body.append(group);
     }
+    if (!groups.length) body.append(node('p', 'service-empty', '接收盘暂无底片'));
   }, 'archive');
+  if (bookmark?.key) {
+    $('modal').scrollTop = bookmark.scroll;
+    $('modal-body').querySelector(`[data-service-key="${CSS.escape(bookmark.key)}"] button`)?.focus({ preventScroll: true });
+  }
 }
 
 function showRadioClips() {
   makeDialog('RX–B / 广播图鉴', '副电台切片', body => {
     const opened = clips.filter(clip => state.heardRadio.includes(clip.id));
     addText(body, `已捕获 ${opened.length} / ${clips.length} 段直播切片。听到一次后会记录在这里。`);
-    if (opened.length) addList(body, '已收藏频率', opened.map(clip => {
+    if (opened.length) body.append(serviceUI.shelf('已收藏频率', opened.map(clip => {
       const link = node('a', 'subtle radio-source-link', '原始出处 ↗');
       link.href = clip.source;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      return itemRow(`FM ${(Number(clip.frequency) / 10).toFixed(1)} · ${clip.title}`, clip.description, link);
-    }));
-    body.append(button('打开副电台', () => { closeModal(); radio.show(true); }), button('返回档案', showArchive));
+      return serviceUI.card({ title: clip.title, meta: `FM ${(Number(clip.frequency) / 10).toFixed(1)}`, detail: clip.description, action: link });
+    })));
+    body.append(serviceUI.actions(button('打开副电台', () => { closeModal(); radio.show(true); }, 'primary'), button('返回档案', showArchive)));
   }, 'radio-gallery');
 }
 function getLegacy() {
@@ -723,34 +795,38 @@ function showLegacy() {
     addText(body, `共保留 ${known.size} 条旧底片。`);
     for (const chapter of oldChapters) {
       const records = chapter.records.filter(record => known.has(record.id));
-      if (records.length) addList(body, chapter.name, records.map(record => itemRow(record.title, record.text)));
+      if (records.length) body.append(serviceUI.shelf(chapter.name, records.map(record => serviceUI.card({ title: record.title, detail: record.text }))));
     }
-    body.append(button('返回本班档案', showArchive));
+    body.append(serviceUI.actions(button('返回本班档案', showArchive)));
   }, 'legacy');
 }
 function showEndings() {
   makeDialog('RX–07 / 结局', '结局图鉴', body => {
-    addList(body, '四种结局', Object.entries(outcomes).map(([id, ending]) => {
+    body.append(serviceUI.shelf('四种结局', Object.entries(outcomes).map(([id, ending]) => {
       const known = state.discovered.includes(id);
-      return itemRow(known ? ending.name : `${ending.kind} · 未解锁`, known ? '已抵达' : '等下一班发掘',
-        known ? button('回看', () => showEndingPage(ending)) : null);
-    }));
-    body.append(button('返回信号档案', showArchive), button('重开值班', confirmRestart));
+      return serviceUI.card({ title: known ? ending.name : `${ending.kind} · 未解锁`, detail: known ? '已抵达' : '等下一班发掘',
+        action: known ? button('回看', () => showEndingPage(ending)) : null, state: known ? 'owned' : 'locked' });
+    })));
+    body.append(serviceUI.actions(button('返回信号档案', showArchive), button('重开值班', confirmRestart)));
   }, 'endings');
 }
 function showEndingPage(ending) {
   makeDialog(ending.kind, ending.name, body => {
     for (const name of ending.art) art(body, name, ending.name);
     for (const line of ending.lines) addText(body, `${characters[line.speaker].name}：${line.text}`);
-    body.append(button('返回结局图鉴', showEndings));
+    body.append(serviceUI.actions(button('返回结局图鉴', showEndings)));
   }, 'ending');
 }
 function showGallery() {
   makeDialog('RX–07 / 观测图鉴', '演出图鉴', body => {
     addText(body, `已解锁 ${state.gallery.length} / ${galleryNames.length}`);
     const grid = node('div', 'campaign-gallery');
-    for (const name of state.gallery) art(grid, name);
-    body.append(grid, button('返回信号档案', showArchive));
+    for (const name of state.gallery) {
+      art(grid, name);
+      grid.lastElementChild.loading = 'lazy';
+    }
+    if (state.gallery.length) body.append(grid);
+    body.append(serviceUI.actions(button('返回信号档案', showArchive)));
   }, 'gallery');
 }
 
@@ -832,17 +908,21 @@ function tick() {
   lastRecordTotal = total;
   if (state.warnings > lastWarning) {
     impactUntil = now + 820;
-    if (state.options.sound) playSignal('fault', 'review');
+    sfx('missed');
     save();
   }
   lastWarning = state.warnings;
   if (lastStatus !== state.events.join('|')) {
     lastStatus = state.events.join('|');
-    if (state.events.at(-1) === 'lost') notice('波形滑出锁定区。重新对准后再试。');
+    if (state.events.at(-1) === 'lost') {
+      sfx('unlock');
+      notice('波形滑出锁定区。重新对准后再试。');
+    }
   }
   if (state.stage !== lastChapter) {
     lastChapter = state.stage;
     camera = 'station';
+    sfx('advance');
     showTransition(state.stage);
     save();
   }
@@ -855,7 +935,11 @@ $('settings-open').addEventListener('click', showSettings);
 $('shop-open').addEventListener('click', showShop);
 $('bag-open').addEventListener('click', showBag);
 $('handoff-open').addEventListener('click', showHandoff);
-$('start-shift').addEventListener('click', () => { if (startShift(state)) changed(); });
+$('start-shift').addEventListener('click', () => {
+  if (!startShift(state)) return;
+  changed();
+  if (state.options.sound) void enableAudio().then(ready => { if (ready) sfx('start'); });
+});
 $('dialogue-next').addEventListener('click', () => {
   if (!continueScene(state)) return;
   feedback = '';
@@ -880,6 +964,7 @@ $('player-image').addEventListener('error', event => {
 document.addEventListener('click', () => { if (state.options.sound) void enableAudio(); }, { capture: true, once: true });
 motionPreference.addEventListener('change', render);
 render();
+mountPlayerPortrait($('player-canvas'), { getPose: portraitPose, reduced });
 stageTimer = setTimeout(booted, 1500);
 try {
   world = createWorld({
@@ -887,7 +972,11 @@ try {
     getFrame: () => {
       const scene = currentScene(state);
       return {
-        machine: { ...machineView(state), flash: performance.now() < flashUntil },
+        machine: { ...machineView(state), flash: performance.now() < flashUntil,
+          bayReaction: bayReaction?.stage === state.stage && performance.now() < bayReaction.until
+            ? { index: bayReaction.index, action: bayReaction.action, slot: bayReaction.slot, pulse: (bayReaction.until - performance.now()) / 820 }
+            : null,
+        },
         tutorial: state.phase === 'arrival' ? 0 : -1, camera, reduced: reduced(),
         actor: scene?.line.speaker ?? null, pose: scene?.line.pose ?? null, station: stationMood(state),
         san: state.san, impact: performance.now() < impactUntil, ending: state.result, golden: state.clearance,
