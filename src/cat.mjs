@@ -35,6 +35,10 @@ const greenTheme = {
   low: '#4d912d', mid: '#92d564', lit: '#e0f8bd', trim: '#d9fac5',
   edge: '#f3ffdf', inset: '#7ab35c', mouth: '#45692c', star: '#74b649',
 };
+const observerTheme = {
+  low: '#728f4d', mid: '#a2d789', lit: '#e9f3c3', trim: '#eff7d8',
+  edge: '#fafbea', inset: '#9ecf93', mouth: '#607846',
+};
 
 function jellyGeometry() {
   const points = [];
@@ -78,13 +82,14 @@ const surfaceVertex = `
   }
 `;
 
-function jellyMaterial(theme) {
+function jellyMaterial(theme, facetedHem) {
   return new THREE.ShaderMaterial({
     uniforms: {
       low: { value: new THREE.Color(theme.low) },
       mid: { value: new THREE.Color(theme.mid) },
       lit: { value: new THREE.Color(theme.lit) },
       edge: { value: new THREE.Color(theme.edge) },
+      facetedHem: { value: facetedHem ? 1 : 0 },
     },
     vertexShader: surfaceVertex,
     fragmentShader: `
@@ -92,6 +97,7 @@ function jellyMaterial(theme) {
       uniform vec3 mid;
       uniform vec3 lit;
       uniform vec3 edge;
+      uniform float facetedHem;
       varying vec3 vLocal;
       varying vec3 vNormal;
       varying vec3 vView;
@@ -110,6 +116,13 @@ function jellyMaterial(theme) {
         float skirt = 1.0 - smoothstep(-.31, -.21, vLocal.y);
         float pixels = sin((vLocal.x + vLocal.y) * 90.0) * sin((vLocal.x - vLocal.y) * 90.0);
         core = mix(core, edge, .16 * skirt * smoothstep(.1, .75, pixels));
+        vec2 lattice = vec2(vLocal.x + vLocal.y, vLocal.x - vLocal.y) * 15.0;
+        vec2 tile = fract(lattice);
+        float alternating = mod(floor(lattice.x) + floor(lattice.y), 2.0);
+        vec3 glassFacet = mix(low, edge, .30 + .52 * alternating + .15 * (1.0 - max(tile.x, tile.y)));
+        float hem = 1.0 - smoothstep(-.275, -.218, vLocal.y);
+        core = mix(core, glassFacet, facetedHem * hem * .64);
+        core = mix(core, edge, facetedHem * smoothstep(.40, .91, rim) * .82);
         gl_FragColor = vec4(core, 1.0);
         #include <colorspace_fragment>
       }
@@ -228,15 +241,6 @@ function facePatch(parent, rim, material, offset = .0035) {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  if (material.isShaderMaterial) {
-    const bounds = new THREE.Box2().setFromPoints(rim);
-    const size = bounds.getSize(new THREE.Vector2());
-    const uv = [];
-    for (let i = 0; i < points.length; i += 3) {
-      uv.push((points[i] - bounds.min.x) / size.x, (points[i + 1] - bounds.min.y) / size.y);
-    }
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  }
   geometry.setIndex(indices);
   return put(parent, geometry, material);
 }
@@ -271,62 +275,18 @@ function addAttire(parent, theme) {
   addBead(parent, tie, 0, -.293, frontAt(0, -.293) + .008, .013, .015, .009);
 }
 
-function createObserverLens(theme) {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      look: { value: new THREE.Vector2() },
-      opening: { value: 1 },
-      lens: { value: new THREE.Color(theme.inset) },
-      glow: { value: new THREE.Color(theme.trim) },
-      irisDark: { value: new THREE.Color('#3b7044') },
-      irisLight: { value: new THREE.Color('#a1d76e') },
-    },
-    vertexShader: `
-      varying vec2 lensUv;
-      void main() {
-        lensUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform vec2 look;
-      uniform float opening;
-      uniform vec3 lens;
-      uniform vec3 glow;
-      uniform vec3 irisDark;
-      uniform vec3 irisLight;
-      varying vec2 lensUv;
-
-      void main() {
-        vec2 eye = lensUv * 2.0 - 1.0;
-        vec2 pupil = (eye - look) / vec2(.45, .73 * opening);
-        float contour = length(pupil);
-        float upper = smoothstep(-.85, .8, pupil.y);
-        vec3 color = mix(lens, glow, .13 + .22 * (1.0 - smoothstep(-.72, .81, eye.y)));
-        vec3 iris = mix(irisLight, irisDark, upper);
-        float core = 1.0 - smoothstep(.45, .81, length((pupil - vec2(0.0, .04)) / vec2(.65, .81)));
-        iris = mix(iris, irisDark, .58 * core);
-        color = mix(color, iris, .89 * (1.0 - smoothstep(.85, 1.03, contour)));
-        float glint = 1.0 - smoothstep(.105, .22, length(pupil - vec2(-.23, .33)));
-        color = mix(color, glow, .75 * glint);
-        gl_FragColor = vec4(color, 1.0);
-        #include <colorspace_fragment>
-      }
-    `,
-    toneMapped: false,
-  });
-}
-
-function makeOrb(theme, leading, { attire = leading, goggles = false, orbital = true, trackEyes = false } = {}) {
+function makeOrb(theme, leading, { attire = leading, goggles = false, orbital = true, observer = false } = {}) {
   const group = new THREE.Group();
   const actor = new THREE.Group();
   group.add(actor);
-  put(actor, catGeometry, jellyMaterial(theme));
+  put(actor, catGeometry, jellyMaterial(theme, observer));
 
   const silver = flat(theme.trim, .86);
-  const lens = trackEyes ? createObserverLens(theme) : flat(theme.inset, .43);
+  const lens = flat(theme.inset, observer ? .80 : .43);
   for (const sign of [-1, 1]) {
-    const aperture = ellipse(sign * .226, -.032, .139, .087, sign * .21);
+    const aperture = observer
+      ? ellipse(sign * .225, -.040, .160, .102, sign * .68)
+      : ellipse(sign * .226, -.032, .139, .087, sign * .21);
     facePatch(actor, aperture, lens);
     faceLine(actor, aperture, silver, .0055, true);
     if (goggles) {
@@ -359,12 +319,14 @@ function makeOrb(theme, leading, { attire = leading, goggles = false, orbital = 
   });
   tube(actor, band, flat(theme.trim, .67), .007, true);
 
-  const bubble = put(group, bubbleGeometry, bubbleMaterial(theme));
-  bubble.renderOrder = 4;
-  const shine = flat(theme.edge, .85);
-  glassShine(group, shine, [[-.442, .226], [-.411, .275], [-.373, .318], [-.323, .365], [-.263, .398]], .012);
-  glassShine(group, shine, [[.323, -.347], [.365, -.322], [.400, -.289]], .008);
-  addBead(group, shine, -.481, .17, .21, .012, .012, .012);
+  if (!observer) {
+    const bubble = put(group, bubbleGeometry, bubbleMaterial(theme));
+    bubble.renderOrder = 4;
+    const shine = flat(theme.edge, .85);
+    glassShine(group, shine, [[-.442, .226], [-.411, .275], [-.373, .318], [-.323, .365], [-.263, .398]], .012);
+    glassShine(group, shine, [[.323, -.347], [.365, -.322], [.400, -.289]], .008);
+    addBead(group, shine, -.481, .17, .21, .012, .012, .012);
+  }
 
   const belt = new THREE.Group();
   belt.visible = orbital;
@@ -373,7 +335,7 @@ function makeOrb(theme, leading, { attire = leading, goggles = false, orbital = 
   const orbit = put(belt, new THREE.TorusGeometry(.597, .014, 8, 92), flat(theme.trim, .81));
   orbit.scale.set(1.07, .26, 1);
   const spark = addBead(belt, flat(theme.edge), -.595, 0, .012, .024, .022, .023);
-  return { group, actor, spark, lens };
+  return { group, actor, spark };
 }
 
 export function createCosmicOrb(color, treatment = {}) {
@@ -382,15 +344,9 @@ export function createCosmicOrb(color, treatment = {}) {
 }
 
 export function createObserverOrb() {
-  const { group, actor, lens } = makeOrb(greenTheme, false, { trackEyes: true });
-  group.name = '一般路过宇宙猫';
-  return {
-    group, actor,
-    lookAt(x, y, opening) {
-      lens.uniforms.look.value.set(x * .31, y * .23);
-      lens.uniforms.opening.value = opening;
-    },
-  };
+  const observer = makeOrb(observerTheme, false, { observer: true, orbital: false });
+  observer.group.name = '一般路过宇宙猫';
+  return observer;
 }
 
 export function createCat({ reducedMotion = false } = {}) {

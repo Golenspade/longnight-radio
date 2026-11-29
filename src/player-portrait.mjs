@@ -57,7 +57,7 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
     if (lost || document.hidden || now - lastDraw < 24) return;
     const nextPose = getPose();
     const quiet = reduced();
-    const tracking = gaze.distanceToSquared(target) > .00002;
+    const tracking = (quiet ? gaze.lengthSq() : gaze.distanceToSquared(target)) > .00002;
     if (quiet && !tracking && !changedSize && nextPose === pose) return;
     const elapsed = Math.min(now - lastDraw, 90);
     lastDraw = now;
@@ -75,16 +75,12 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
       changedSize = false;
     }
 
-    if (quiet) gaze.copy(target);
+    if (quiet) gaze.set(0, 0);
     else gaze.lerp(target, 1 - Math.exp(-elapsed / 76));
     const time = quiet ? 0 : now / 1000;
-    const blink = time % 5.8;
-    const eyelid = blink > 5.61 ? 1 - .88 * Math.sin((blink - 5.61) / .19 * Math.PI) : 1;
-    const opening = pose === 'dry' ? .48 : pose === 'thirst' ? .84 : pose === 'happy' ? .91 : 1;
-    observer.lookAt(gaze.x, gaze.y, Math.max(.11, opening * eyelid));
     observer.group.position.y = .018 * Math.sin(time * 2) - (pose === 'dry' ? .09 : 0);
     observer.actor.scale.y = pose === 'dry' ? .78 : pose === 'thirst' ? .93 : 1;
-    observer.group.rotation.set(quiet ? 0 : gaze.y * -.10, quiet ? 0 : gaze.x * .18, pose === 'woozy' ? -.14 : .025);
+    observer.group.rotation.set(.035 - gaze.y * .11, -.43 + gaze.x * .22, pose === 'woozy' ? -.24 : -.20);
     renderer.render(scene, camera);
     if (!frameSize.dataset.render) frameSize.dataset.render = 'webgl';
   }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCosmicOrb } from './cat.mjs';
+import { createCosmicOrb, createObserverOrb } from './cat.mjs';
 
 const orbGeometry = new THREE.SphereGeometry(1, 24, 18);
 const frameUnit = new THREE.BoxGeometry(1, 1, 1);
@@ -497,7 +497,7 @@ function makeRookie(parent) {
   const root = group(parent);
   root.name = '一般路过宇宙猫 · 值班观测员';
   shadow(root, 1.32);
-  const orb = createCosmicOrb('green');
+  const orb = createObserverOrb();
   orb.group.position.y = .95;
   root.add(orb.group);
   const flattened = makePaperCat(root, material(0xc5bb7a), true, true);
