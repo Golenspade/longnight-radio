@@ -24,6 +24,19 @@ npm test
 
 `npm run build` 生成 `dist/`，发布使用蛟龙上的构建产物。WebGL 2 无法运行时，主要交互也可从页面操作台完成。
 
+## Blender 角色模型
+
+游戏从 `public/assets/cast/` 加载四个 GLB。观测站和玩家头像共用新人模型。三只剧情猫的睁眼造型沿用首播设定中的浅色椭圆，闭眼与挤眼随剧情保留。羽啾的脸部图集包含眨眼、恼怒和放松的差分。
+
+在装有 Blender 5.3 的机器上从项目根目录运行以下命令。将最后一个参数设为专用输出目录，生成的 `.blend` 可继续编辑，将对应 GLB 放回网页资源目录即可预览。
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python art/chief/build.py -- ./notes/blender-studio
+blender --background --factory-startup --python-exit-code 1 --python art/build-cosmic-cats.py -- ./notes/blender-studio
+```
+
+羽啾的面部纹理原稿在 `art/chief/face.svg`。修改后用带有 CairoSVG 和 Pillow 的 Python 运行 `art/chief/paint-face.py` 更新图集，然后重建角色。
+
 ## 角色与视觉来源
 
 - 羽啾 Chu2u 的角色设定与出道立绘见 [VirtuaReal 官方成员页](https://vrp.moe/zh/talents/chuchu)。蓝绿宇宙猫参考羽啾身旁漂浮的两只猫。[首播资料画面](https://www.bilibili.com/video/BV1Xnuh6aEuo/?t=590)

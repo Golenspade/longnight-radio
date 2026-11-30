@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createCat } from './cat.mjs';
 import { createMachine } from './machine.mjs';
-import { createStationCast, makePaperCat } from './scene-cast.mjs';
+import { createStationCast, makePaperCat, speakerX } from './scene-cast.mjs';
 
 const PALETTE = [0xd4da7b, 0xa2d9e5, 0xc6d48e, 0xf3bc9b, 0x91e1cb, 0xc9a5fb, 0x9ddaff, 0xf2b0d1, 0xb7e5a6, 0xffd3a3];
 const TAU = Math.PI * 2;
@@ -601,9 +601,13 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
       desired.set(mobile ? 1.45 : 3.5, 2.5, mobile ? 8.6 : 8.55);
       desiredAim.set(.08, mobile ? 1.39 : 1.2, -.35);
     } else if (frame.actor) {
-      const left = frame.actor === 'mentor' || frame.actor === 'rookie';
-      desired.set(mobile ? (left ? .95 : 1.42) : (left ? 2.85 : 2.11), mobile ? 2.8 : 3.07, mobile ? 8.9 : 8.3);
-      desiredAim.set(mobile ? (left ? -.47 : .74) : (left ? -.48 : .89), mobile ? 1.43 : 1.56, -.15);
+      const x = speakerX(frame.actor, mobile);
+      const tall = frame.actor === 'chief' || frame.actor === 'mentor';
+      const eyeLine = tall ? (mobile ? 1.70 : 1.98) : frame.actor === 'tech' ? 1.49 : .98;
+      // Look in from the aisle so the receiver never crosses a speaker's face.
+      const depth = mobile && x > 0 ? 1.54 : .60;
+      desired.set(x + (x < 0 ? -.30 : .65), eyeLine + .38, depth + (tall ? 4.45 : 3.22));
+      desiredAim.set(x * (mobile ? .98 : .88), eyeLine, depth);
     } else if (activeBay) {
       const bayX = machine.group.position.x + (frame.machine.currentRepair - 1) * .8;
       desiredAim.set(bayX, 1.01, 1.45);
@@ -631,7 +635,7 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     }
     const blend = first || frame.reduced ? 1 : 1 - Math.exp(-delta * 4.2);
     if (first) cat.group.position.x = catX;
-    const mobileWidth = work ? 3.10 : opening || frame.actor ? 5.0 : tutorial && !chase ? 4.48 : 3.62;
+    const mobileWidth = frame.actor ? 1.95 : work ? 3.10 : opening ? 5.0 : tutorial && !chase ? 4.48 : 3.62;
     const distance = desired.distanceTo(desiredAim);
     const fov = activeBay ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.91, .87 / camera.aspect) / (2 * distance)))
       : mobile ? THREE.MathUtils.clamp(360 / Math.PI * Math.atan(mobileWidth / (2 * distance * camera.aspect)), 35, 71) : 36;

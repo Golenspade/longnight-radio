@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createObserverOrb } from './cat.mjs';
+import { loadCastModel } from './cast-assets.mjs';
 
 export function mountPlayerPortrait(canvas, { getPose, reduced }) {
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true, preserveDrawingBuffer: true });
@@ -15,8 +15,12 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
   const scene = new THREE.Scene();
-  const observer = createObserverOrb();
-  scene.add(observer.group);
+  const observer = new THREE.Group();
+  scene.add(observer);
+  scene.add(new THREE.HemisphereLight(0xfffaf5, 0xa1b4b9, 1.9));
+  const key = new THREE.DirectionalLight(0xfff1e6, 1.45);
+  key.position.set(-2, 3, 4);
+  scene.add(key);
   const camera = new THREE.OrthographicCamera(-1, 1, .80, -.80, .1, 10);
   camera.position.set(0, .012, 3.0);
   camera.lookAt(0, .012, 0);
@@ -78,12 +82,25 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
     if (quiet) gaze.set(0, 0);
     else gaze.lerp(target, 1 - Math.exp(-elapsed / 76));
     const time = quiet ? 0 : now / 1000;
-    observer.group.position.y = .018 * Math.sin(time * 2) - (pose === 'dry' ? .09 : 0);
-    observer.actor.scale.y = pose === 'dry' ? .78 : pose === 'thirst' ? .93 : 1;
-    observer.group.rotation.set(.035 - gaze.y * .11, -.43 + gaze.x * .22, pose === 'woozy' ? -.24 : -.20);
+    observer.position.y = .018 * Math.sin(time * 2) - (pose === 'dry' ? .09 : 0);
+    observer.scale.y = pose === 'dry' ? .78 : pose === 'thirst' ? .93 : 1;
+    observer.rotation.set(.035 - gaze.y * .11, -.43 + gaze.x * .22, pose === 'woozy' ? -.24 : -.20);
     renderer.render(scene, camera);
     if (!frameSize.dataset.render) frameSize.dataset.render = 'webgl';
   }
 
-  requestAnimationFrame(draw);
+  loadCastModel('rookie').then(model => {
+    const bounds = new THREE.Box3().setFromObject(model);
+    const center = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    const scale = 1.12 / Math.max(size.x, size.y);
+    model.scale.setScalar(scale);
+    model.position.copy(center).multiplyScalar(-scale);
+    observer.add(model);
+    requestAnimationFrame(draw);
+  }).catch(error => {
+    resize.disconnect();
+    renderer.dispose();
+    console.warn('Player portrait model unavailable', error);
+  });
 }
