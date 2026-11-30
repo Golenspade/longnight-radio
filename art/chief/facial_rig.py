@@ -113,7 +113,9 @@ def make_face(
                 edge = t if element == "upper" else 1 - t
                 forward += 0.08 + (2.03 + 0.42 * arc) * sin(edge * pi / 2) ** 0.82
             else:
-                forward += 2.48
+                # Keep the liner above the raised lid pad at its thickest point.
+                # The outer skin lip reaches 2.53 units above the corneal dome.
+                forward += 3.35 if element == "lash" else 2.8
             if key == "Close" + side and element != "white":
                 forward += 1.18 * arc
             return (x if left else 552 - x, y, forward)
