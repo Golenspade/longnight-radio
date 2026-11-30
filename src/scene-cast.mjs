@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bindCharacterFace } from './character-face.mjs';
 import { loadCastModel } from './cast-assets.mjs';
 
 const orbGeometry = new THREE.SphereGeometry(1, 24, 18);
@@ -178,6 +179,34 @@ function makeSpanner(arm) {
   return tool;
 }
 
+function mountPortraitFallback(figure, role, spec) {
+  const loader = new THREE.TextureLoader();
+  const material = new THREE.SpriteMaterial({ depthWrite: false });
+  const portrait = new THREE.Sprite(material);
+  portrait.scale.setScalar(spec.height);
+  portrait.position.y = spec.height * .5;
+  portrait.visible = false;
+  figure.add(portrait);
+  let requested;
+  return pose => {
+    const next = pose || spec.still;
+    if (next === requested) return;
+    requested = next;
+    const url = new URL(`./assets/campaign/portraits/${role}-${next}.webp`, document.baseURI);
+    loader.load(url.href, texture => {
+      if (next !== requested) {
+        texture.dispose();
+        return;
+      }
+      texture.colorSpace = THREE.SRGBColorSpace;
+      material.map?.dispose();
+      material.map = texture;
+      material.needsUpdate = true;
+      portrait.visible = true;
+    });
+  };
+}
+
 function mountMember(parent, role) {
   const spec = castSpecs[role];
   const root = group(parent);
@@ -195,21 +224,13 @@ function mountMember(parent, role) {
   if (droplet) droplet.visible = false;
   const hit = role === 'mentor' ? proxy(root, role, 1.71, 1.19, 2.03, .87)
     : role === 'tech' ? proxy(root, role, 1.555, 1.39, 1.26, 1) : null;
-  let head, leftArm, rightArm, mouth, slate, spanner;
-  const faceMaps = [];
+  let head, leftArm, rightArm, slate, spanner, animateFace;
   loadCastModel(role).then(model => {
-    figure.add(model);
     head = model.getObjectByName('Head');
     leftArm = model.getObjectByName('Arm_L');
     rightArm = model.getObjectByName('Arm_R');
-    mouth = model.getObjectByName('Mouth');
-    if (role === 'chief') {
-      model.traverse(node => {
-        if (node.material?.name === 'Hand-painted complexion') {
-          faceMaps.push(...new Set([node.material.map, node.material.emissiveMap].filter(Boolean)));
-        }
-      });
-    }
+    animateFace = bindCharacterFace(model, role);
+    figure.add(model);
     if (role === 'tech' && leftArm) spanner = makeSpanner(leftArm);
     if (role === 'mentor' && leftArm) {
       slate = makeSlate();
@@ -218,16 +239,11 @@ function mountMember(parent, role) {
     }
   }).catch(error => {
     console.warn('Character model unavailable', role, error);
-    const url = new URL(`./assets/campaign/portraits/${role}-${spec.still}.webp`, document.baseURI);
-    const map = new THREE.TextureLoader().load(url.href);
-    map.colorSpace = THREE.SRGBColorSpace;
-    const still = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }));
-    still.scale.setScalar(spec.height);
-    still.position.y = spec.height * .5;
-    figure.add(still);
+    animateFace = mountPortraitFallback(figure, role, spec);
   });
 
   function animate({ pose, time, active, hallucination, collapsed, step }) {
+    animateFace?.(pose, time, active);
     if (role === 'rookie') {
       paper.visible = collapsed;
       figure.visible = !collapsed;
@@ -246,22 +262,19 @@ function mountMember(parent, role) {
       if (leftArm) leftArm.rotation.set(pose === 'note' || pose === 'pleased' ? -1.08 : -.09, 0, .12);
       if (slate) slate.visible = pose === 'note';
     } else if (role === 'tech') {
-      const eager = pose === 'cheer' || pose === 'smug';
+      const eager = pose === 'cheer' || pose === 'smug' || pose === 'victory';
+      const working = pose === 'repair' || pose === 'diagnose';
       figure.position.y = spec.floor + (eager ? .09 : 0) + .057 * Math.sin(time * 1.96);
-      figure.rotation.z = .04 * Math.sin(time * 1.4) + (eager ? -.17 : pose === 'repair' ? .105 : -.045);
-      if (spanner) spanner.visible = active && (pose === 'repair' || pose === 'serious');
-      if (leftArm) leftArm.rotation.z = pose === 'repair' ? -.64 + .28 * Math.sin(time * 2.3) : -.09;
+      figure.rotation.z = .04 * Math.sin(time * 1.4) + (eager ? -.17 : working ? .105 : -.045);
+      if (spanner) spanner.visible = active && (working || pose === 'serious');
+      if (leftArm) leftArm.rotation.z = working ? -.64 + .28 * Math.sin(time * 2.3) : -.09;
     } else {
-      const upset = pose === 'angry' || pose === 'annoyed';
-      const relaxed = pose === 'satisfied' || pose === 'smile' || pose === 'soft';
+      const upset = pose === 'angry' || pose === 'annoyed' || pose === 'warn' || pose === 'stern';
+      const relaxed = pose === 'satisfied' || pose === 'smile' || pose === 'soft' || pose === 'relief' || pose === 'grateful';
       if (head) {
         head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, relaxed ? -.10 : upset ? .062 : .014, step);
         head.rotation.x = upset ? .065 : .012 * Math.sin(time * 1.42);
       }
-      const blink = time > 0 && time % 3.87 < .13;
-      const face = blink ? 1 : upset ? 2 : relaxed ? 3 : 0;
-      for (const map of faceMaps) map.offset.set(face % 2 * .5, Math.floor(face / 2) * .5);
-      if (mouth) mouth.scale.y = pose === 'smile' ? 1.55 : active ? 1.1 + .40 * Math.sin(time * 4.9) : .93;
       if (leftArm) leftArm.rotation.set(pose === 'angry' ? -1.6 : relaxed ? -.25 : -.04, 0, pose === 'angry' ? -.46 : -.05);
       if (rightArm) rightArm.rotation.set(relaxed ? -.44 : -.065, 0, relaxed ? -.13 : .045);
     }

@@ -8,6 +8,7 @@ so all markings follow the mantle, including its scalloped leading edge.
 """
 
 import math
+import runpy
 import struct
 import sys
 import tempfile
@@ -19,6 +20,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+expressions = runpy.run_path(str(Path(__file__).with_name("cat-expressions.py")))
 TAU = 2 * pi
 OUT = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
 OUT.mkdir(parents=True, exist_ok=True)
@@ -27,6 +29,7 @@ MATS = {}
 PARTS = {}
 PIVOTS = {}
 CURRENT = None
+FACE_PATCHES = []
 
 
 def xyz(p):
@@ -91,7 +94,10 @@ def surface(theta, lat, role):
     ear = np.maximum(sn, 0) ** 1.4 * np.exp(-((d / 0.25) ** 2))
     left = 0.145 if role == "tech" else 0.137
     right = 0.102 if role == "tech" else 0.072
-    h = h + ear * (left * np.exp(-(((x + 0.235) / 0.113) ** 2)) + right * np.exp(-(((x - 0.237) / 0.107) ** 2)))
+    h = h + ear * (
+        left * np.exp(-(((x + 0.235) / 0.113) ** 2))
+        + right * np.exp(-(((x - 0.237) / 0.107) ** 2))
+    )
     fringe = np.exp(-(((sn + 0.74) / 0.23) ** 2))
     h = h - 0.023 * fringe * (0.5 + 0.5 * np.cos(theta * 10))
     return x, h, d
@@ -104,7 +110,11 @@ def paint(role, file):
     x, z, _ = surface(theta, lat, role)
     blue = role == "tech"
     low = [193, 216, 255] if blue else [208, 246, 200]
-    mid = [115, 153, 221] if blue else ([144, 196, 118] if role == "mentor" else [144, 208, 132])
+    mid = (
+        [115, 153, 221]
+        if blue
+        else ([144, 196, 118] if role == "mentor" else [144, 208, 132])
+    )
     hi = [200, 217, 254] if blue else [206, 247, 174]
     edge = [227, 245, 255] if blue else [242, 255, 223]
     img = grad(low, mid, (z - 0.17) / 0.46)
@@ -119,7 +129,9 @@ def paint(role, file):
     wave = 0.704 + 0.032 * np.sin(theta * 2 + 0.4) + 0.010 * np.sin(theta * 4)
     overlay(hi, mask(wave - z, 0.019) * 0.65)
     band = z - 0.215 - 0.012 * np.cos(theta * 2)
-    overlay([78, 123, 173] if blue else [91, 149, 98], np.exp(-((band / 0.007) ** 2)) * 0.64)
+    overlay(
+        [78, 123, 173] if blue else [91, 149, 98], np.exp(-((band / 0.007) ** 2)) * 0.64
+    )
     overlay(edge, np.exp(-(((band + 0.015) / 0.008) ** 2)) * 0.86)
     overlay(edge, np.exp(-(((band + 0.049) / 0.026) ** 2)) * 0.54)
     # The translucent folded checker hem continues around the entire bell.
@@ -134,7 +146,12 @@ def paint(role, file):
     glint = ((x + 0.095) / 0.147) ** 2 + ((z - 0.750 - 0.15 * x) / 0.034) ** 2
     front = np.cos(theta) > 0.02
     overlay(edge, mask(glint - 1, 0.11) * front * 0.76)
-    overlay(edge, np.exp(-(((x + 0.239) / 0.035) ** 2) - ((z - 0.719) / 0.022) ** 2) * front * 0.78)
+    overlay(
+        edge,
+        np.exp(-(((x + 0.239) / 0.035) ** 2) - ((z - 0.719) / 0.022) ** 2)
+        * front
+        * 0.78,
+    )
     rng = np.random.default_rng(114)
     for i in range(58):
         t = -pi + TAU * (i + rng.uniform(-0.30, 0.30)) / 58
@@ -144,33 +161,6 @@ def paint(role, file):
         r = (dt * 0.41 / rad) ** 2 + (dz / rad) ** 2
         overlay(edge, mask(r - 1, 0.40) * 0.73)
 
-    def stroke(ax, az, bx, bz, radius):
-        dx, dz = bx - ax, bz - az
-        t = np.clip(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1)
-        return mask(np.hypot(x - ax - t * dx, z - az - t * dz) - radius) * front
-
-    # The debut art has a pair of pale low-contrast elliptical apertures.
-    # Their upper ends rise toward the temples. No pupil, lash, sclera,
-    # painted catchlight or free-floating eye geometry is part of the face.
-    for side in [-1, 1]:
-        cx = side * 0.260
-        cz = 0.397
-        dx = x - cx
-        dz = z - cz
-        tilt = side * (0.31 if blue else 0.37)
-        ex = dx * np.cos(tilt) + dz * np.sin(tilt)
-        ez = dz * np.cos(tilt) - dx * np.sin(tilt)
-        rx, rz = (0.162, 0.100) if blue else (0.166, 0.104)
-        oval = np.hypot(ex / rx, ez / rz)
-        fill = grad(
-            [132, 160, 219] if blue else [139, 201, 123],
-            [188, 210, 234] if blue else [192, 226, 173],
-            (0.86 - ez / rz) / 1.72,
-        )
-        overlay(fill, mask(oval - 1, 0.027) * front * 0.94)
-        overlay(
-            [218, 233, 248] if blue else [221, 246, 204], mask(abs(oval - 0.998) - 0.018, 0.021) * front * 0.92
-        )
     if blue:
         for cx, cz, radius in [(-0.121, 0.642, 0.045), (0.069, 0.611, 0.092)]:
             # Distance to the ten straight sides of a five-pointed star.
@@ -178,29 +168,24 @@ def paint(role, file):
             sec = a % (TAU / 5)
             sec = np.minimum(sec, TAU / 5 - sec)
             r0, r1 = radius, radius * 0.46
-            k = r0 * r1 * sin(pi / 5) / (r1 * np.sin(pi / 5 - sec) + r0 * np.sin(sec) + 1e-10)
+            k = (
+                r0
+                * r1
+                * sin(pi / 5)
+                / (r1 * np.sin(pi / 5 - sec) + r0 * np.sin(sec) + 1e-10)
+            )
             s = np.hypot(x - cx, z - cz) - k
             overlay([113, 151, 212], mask(s) * front * 0.76)
             overlay(edge, mask(abs(s) - 0.0038, 0.003) * front)
-        mx, mz = 0, 0.332
-        for ax, az, bx, bz in [
-            (-0.042, 0.004, -0.026, -0.009),
-            (-0.026, -0.009, -0.015, -0.008),
-            (-0.015, -0.008, 0, 0.004),
-            (0, 0.004, 0.015, -0.008),
-            (0.015, -0.008, 0.029, -0.007),
-            (0.029, -0.007, 0.042, 0.006),
-        ]:
-            overlay([47, 66, 102], stroke(mx + ax, mz + az, mx + bx, mz + bz, 0.0046))
-    else:
-        overlay([57, 85, 53], stroke(-0.024, 0.315, -0.002, 0.337, 0.0050))
-        overlay([57, 85, 53], stroke(-0.002, 0.337, 0.025, 0.315, 0.0050))
     # Write an ordinary embedded sRGB PNG. Blender's Python includes NumPy.
     img = np.rint(np.clip(img, 0, 255)).astype("uint8")
 
     def chunk(key, data):
         return (
-            struct.pack(">I", len(data)) + key + data + struct.pack(">I", zlib.crc32(key + data) & 0xFFFFFFFF)
+            struct.pack(">I", len(data))
+            + key
+            + data
+            + struct.pack(">I", zlib.crc32(key + data) & 0xFFFFFFFF)
         )
 
     rows = b"".join(b"\0" + row.tobytes() for row in img)
@@ -221,7 +206,7 @@ def mantle(role, shift=0):
     im.image = bpy.data.images.load(str(file))
     im.image.pack()
     m.node_tree.links.new(im.outputs["Color"], p.inputs["Base Color"])
-    sides, rings = 80, 40
+    sides, rings = 144, 88
     points, faces = [], []
     for j in range(rings + 1):
         for i in range(sides + 1):
@@ -230,11 +215,135 @@ def mantle(role, shift=0):
             if j and i:
                 k = j * (sides + 1) + i
                 faces.append((k - sides - 2, k - sides - 1, k, k - 1))
-    o = mesh("Bell • continuous ears and elliptical apertures", points, faces, m)
+    o = mesh("Bell • continuous ears and scalloped skirt", points, faces, m)
     uv = o.data.uv_layers.new(name="Mantle")
     for loop in o.data.loops:
         j, i = divmod(loop.vertex_index, sides + 1)
         uv.data[loop.index].uv = (i / sides, j / rings)
+
+
+def project_features(x, z, relief, role, off):
+    """Project each point onto the front of the same analytic mantle surface."""
+    lo, hi = np.full_like(x, -1.38), np.full_like(x, 0.96)
+    for _ in range(16):
+        lat = (lo + hi) * 0.5
+        radius = surface(pi / 2, lat, role)[0]
+        angle = np.arcsin(np.clip(x / radius, -0.999, 0.999))
+        _, height, depth = surface(angle, lat, role)
+        lo, hi = np.where(height < z, lat, lo), np.where(height < z, hi, lat)
+    return np.column_stack((x, z + off, depth + relief))
+
+
+def expression_patch(name, role, colors, rings, steps, coordinates, feature):
+    angle = np.arange(steps) * TAU / steps
+    r = np.repeat(np.array([0, *rings]), steps)
+    a = np.tile(angle, len(rings) + 1)
+    # A shared central vertex and radial rows give an even smooth curved surface.
+    r, a = r[steps - 1 :], a[steps - 1 :]
+    faces = [(0, 1 + i, 1 + (i + 1) % steps) for i in range(steps)]
+    for row in range(len(rings) - 1):
+        for i in range(steps):
+            base = 1 + row * steps
+            current, following = base + i, base + (i + 1) % steps
+            faces.append((current, current + steps, following + steps, following))
+    material = mat(name + " pigment", "ffffff", 0.49 if feature == "mouth" else 0.40)
+    pigment = material.node_tree.nodes.new("ShaderNodeVertexColor")
+    pigment.layer_name = "Tint"
+    shader = material.node_tree.nodes.get("Principled BSDF")
+    material.node_tree.links.new(pigment.outputs["Color"], shader.inputs["Base Color"])
+    poses = list(expressions["EXPRESSIONS"][role])
+    base = coordinates(r, a, None)
+    obj = mesh(name, base, faces, material)
+    obj["catFacePart"] = feature
+    # Keep morph buffers local to the face, independent of the hi-res shell.
+    PARTS[CURRENT].remove(obj)
+    FACE_PATCHES.append(obj)
+    attr = obj.data.color_attributes.new(name="Tint", type="BYTE_COLOR", domain="POINT")
+    for entry, color in zip(attr.data, colors(r, a), strict=True):
+        entry.color_srgb = (*np.clip(color / 255.0, 0.0, 1.0), 1)
+    obj.shape_key_add(name="Basis")
+    for pose in [*poses, "Speak" if feature == "mouth" else "Blink"]:
+        key = obj.shape_key_add(name=pose, from_mix=False)
+        key.value = 0
+        vertices = coordinates(r, a, pose)
+        key.data.foreach_set(
+            "co", (vertices[:, [0, 2, 1]] * [1, -1, 1]).astype("float32").ravel()
+        )
+    return obj
+
+
+def sculpt_face(role, off):
+    blue = role == "tech"
+    atlas = expressions["EXPRESSIONS"][role]
+
+    def eye_colors(r, a):
+        vertical = (1 - r * np.sin(a)) * 0.5
+        shade = grad(
+            [97, 132, 191] if blue else [104, 170, 103],
+            [170, 197, 231] if blue else [171, 214, 154],
+            vertical,
+        )
+        boundary = np.clip((r - 0.932) / 0.046, 0, 1)
+        return grad(shade, [221, 238, 253] if blue else [232, 251, 216], boundary)
+
+    for side in (-1, 1):
+
+        def eye(r, a, pose, side=side):
+            style = (
+                "rest"
+                if pose is None
+                else "wink"
+                if pose == "Blink"
+                else atlas[pose][(side + 1) // 2]
+            )
+            width, opening, tilt, arch, flat, lift = expressions["EYES"][style]
+            u, v = r * np.cos(a), r * np.sin(a)
+            x_axis = u * 0.156 * width
+            z_axis = v * 0.094 * opening * (1 - flat * np.maximum(0.0, v))
+            z_axis += arch * (1 - u * u)
+            angle = tilt * side
+            x = 0.252 * side + x_axis * cos(angle) - z_axis * sin(angle)
+            z = 0.404 + lift + x_axis * sin(angle) + z_axis * cos(angle)
+            relief = 0.0038 + 0.0015 * (1 - r * r)
+            return project_features(x, z, relief, role, off)
+
+        expression_patch(
+            "Aperture_" + ("L" if side > 0 else "R"),
+            role,
+            eye_colors,
+            [0.14, 0.32, 0.52, 0.72, 0.88, 0.93, 0.96, 0.982, 1],
+            48,
+            eye,
+            "eye",
+        )
+
+    def mouth(r, a, pose):
+        style = (
+            "quiet" if pose is None else "call" if pose == "Speak" else atlas[pose][2]
+        )
+        width, opening, lift, cleft, twist = expressions["MOUTHS"][style]
+        u, v = r * np.cos(a), r * np.sin(a)
+        x = width * u
+        line = lift * u * u + cleft * (np.cos(pi * u * 2) + 1) * 0.5 + twist * u
+        z = 0.316 + line + opening * v
+        return project_features(x, z, 0.004 + 0.001 * (1 - r * r), role, off)
+
+    def lip_colors(r, a):
+        v = r * np.sin(a)
+        inside = grad(
+            [59, 69, 91] if blue else [53, 79, 64],
+            [124, 119, 131] if blue else [115, 136, 104],
+            -0.6 - v,
+        )
+        return grad(
+            inside,
+            [92, 103, 119] if blue else [81, 107, 75],
+            np.clip((r - 0.83) * 4, 0, 1) * 0.55,
+        )
+
+    expression_patch(
+        "Cat_Lips", role, lip_colors, [0.24, 0.5, 0.73, 0.86, 1], 40, mouth, "mouth"
+    )
 
 
 def pivot(name, p):
@@ -247,13 +356,17 @@ def pivot(name, p):
     PIVOTS[name] = o
 
 
-def ball(name, center, size, m, rotation=0, sides=24, rings=14):
+def ball(name, center, size, m, rotation=0, sides=36, rings=20):
     pts, faces = [], []
     for j in range(rings + 1):
         lat = (j / rings - 0.5) * pi
         for i in range(sides):
             th = i / sides * TAU
-            x, h, d = sin(th) * cos(lat) * size[0], sin(lat) * size[1], cos(th) * cos(lat) * size[2]
+            x, h, d = (
+                sin(th) * cos(lat) * size[0],
+                sin(lat) * size[1],
+                cos(th) * cos(lat) * size[2],
+            )
             pts.append(
                 (
                     center[0] + cos(rotation) * x - sin(rotation) * h,
@@ -275,14 +388,21 @@ def loft(name, rows, m, sides=40, folds=0):
         for i in range(sides):
             t = i * TAU / sides
             f = 1 + folds * (
-                0.48 * sin(5 * t + 0.7 * j) + 0.30 * cos(7 * t - 0.32 * j) + 0.22 * sin(3 * t + 0.82 * j)
+                0.48 * sin(5 * t + 0.7 * j)
+                + 0.30 * cos(7 * t - 0.32 * j)
+                + 0.22 * sin(3 * t + 0.82 * j)
             )
             pts.append((x + rx * f * sin(t), z, d + rd * f * cos(t)))
             if j:
                 a = (j - 1) * sides + i
                 b = (j - 1) * sides + (i + 1) % sides
                 faces.append((a, b, b + sides, a + sides))
-    faces.extend([tuple(reversed(range(sides))), tuple(range((len(rows) - 1) * sides, len(rows) * sides))])
+    faces.extend(
+        [
+            tuple(reversed(range(sides))),
+            tuple(range((len(rows) - 1) * sides, len(rows) * sides)),
+        ]
+    )
     return mesh(name, pts, faces, m)
 
 
@@ -308,13 +428,25 @@ def tube(name, path, radius, m, sides=9, closed=False):
                 a = (j - 1) * sides + i
                 bidx = (j - 1) * sides + (i + 1) % sides
                 faces.append((a, bidx, bidx + sides, a + sides))
-    faces.extend([tuple(reversed(range(sides))), tuple(range((len(points) - 1) * sides, len(points) * sides))])
+    faces.extend(
+        [
+            tuple(reversed(range(sides))),
+            tuple(range((len(points) - 1) * sides, len(points) * sides)),
+        ]
+    )
     return mesh(name, verts, faces, m)
 
 
 def panel(name, points, m, thickness=0.009, bevel=0.003):
     n = len(points)
-    if sum(points[i][0] * points[(i + 1) % n][1] - points[(i + 1) % n][0] * points[i][1] for i in range(n)) < 0:
+    if (
+        sum(
+            points[i][0] * points[(i + 1) % n][1]
+            - points[(i + 1) % n][0] * points[i][1]
+            for i in range(n)
+        )
+        < 0
+    ):
         points = list(reversed(points))
     verts = points + [(x, h, d - thickness) for x, h, d in points]
     faces = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))]
@@ -323,7 +455,7 @@ def panel(name, points, m, thickness=0.009, bevel=0.003):
     if bevel:
         mod = obj.modifiers.new("Rolled edge", "BEVEL")
         mod.width = bevel
-        mod.segments = 2
+        mod.segments = 3
     return obj
 
 
@@ -347,7 +479,14 @@ def fringe(role, off):
         a = TAU * i / 10 + 0.13
         cx, cd = 0.337 * sin(a), 0.260 * cos(a)
         ch = off + 0.104 + 0.006 * cos(a * 3)
-        ball(f"Lappet {i:02d}", (cx, ch, cd), (0.113, 0.101, 0.102), f, sides=20, rings=12)
+        ball(
+            f"Lappet {i:02d}",
+            (cx, ch, cd),
+            (0.113, 0.101, 0.102),
+            f,
+            sides=36,
+            rings=20,
+        )
         ball(
             "Suspended pearl",
             (cx + 0.086 * sin(a), ch - 0.020, cd + 0.089 * cos(a)),
@@ -384,7 +523,10 @@ def antenna():
         path = [
             (
                 side * (0.169 + 0.128 * t + 0.014 * sin(t * pi)),
-                0.816 + 0.168 * t + 0.023 * sin(t * pi) + (0.034 * (1 - t) if side < 0 else 0),
+                0.816
+                + 0.168 * t
+                + 0.023 * sin(t * pi)
+                + (0.034 * (1 - t) if side < 0 else 0),
                 0.084 - 0.023 * t,
             )
             for t in np.linspace(0, 1, 14)
@@ -414,10 +556,31 @@ def antenna():
         w = 0.035 * sin(pi * t) ** 0.85
         for i in range(9):
             s = i / 4 - 1
-            pts.append((v.x - 0.60 * s * w, v.y + 0.80 * s * w, v.z + 0.010 * (1 - s * s) * sin(t * pi)))
+            pts.append(
+                (
+                    v.x - 0.60 * s * w,
+                    v.y + 0.80 * s * w,
+                    v.z + 0.010 * (1 - s * s) * sin(t * pi),
+                )
+            )
             if i and j:
                 k = j * 9 + i
                 faces.append((k - 10, k - 9, k, k - 1))
+    for side in (-1, 1):
+        for base in (0.19, 0.37, 0.56, 0.72):
+            branch = []
+            for t in np.linspace(0, 1, 8):
+                along = base + 0.12 * t
+                point = start.lerp(end, along)
+                width = side * 0.026 * sin(pi * along) * t
+                branch.append(
+                    (
+                        point.x - 0.60 * width,
+                        point.y + 0.80 * width,
+                        point.z + 0.010 * sin(pi * along) + 0.002,
+                    )
+                )
+            tube("Etched leaf vein", branch, 0.0016, edge, 6)
     o = mesh("Glazed leaf", pts, faces, leaf)
     m = o.modifiers.new("Leaf thickness", "SOLIDIFY")
     m.thickness = 0.006
@@ -483,7 +646,38 @@ def goggles():
         d = 0.269
         # Facing up and forward: the top edge recedes into the curved dome.
         arc("Cast optical bezel", cx, z, d, 0.098, 0.057, -0.058, 0.017, bronze)
-        arc("Fine retaining ring", cx, z, d + 0.010, 0.085, 0.049, -0.049, 0.006, bronzeLit)
+        arc(
+            "Fine retaining ring",
+            cx,
+            z,
+            d + 0.010,
+            0.085,
+            0.049,
+            -0.049,
+            0.006,
+            bronzeLit,
+        )
+        # Milled notches track the true tilt of the retaining ring.
+        for k in range(18):
+            a = TAU * k / 18
+            tube(
+                "Bezel knurl",
+                [
+                    (
+                        cx + 0.091 * cos(a),
+                        z + 0.054 * sin(a),
+                        d + 0.010 - 0.053 * sin(a),
+                    ),
+                    (
+                        cx + 0.100 * cos(a + 0.014),
+                        z + 0.059 * sin(a + 0.014),
+                        d + 0.010 - 0.059 * sin(a + 0.014),
+                    ),
+                ],
+                0.0028,
+                bronzeLit,
+                6,
+            )
         path = []
         faces = []
         for j in range(10):
@@ -512,10 +706,20 @@ def goggles():
             0.004,
             shade,
         )
-        ball("Temple fastener", (side * 0.393, 0.651, 0.183), (0.025, 0.025, 0.023), bronzeLit)
+        ball(
+            "Temple fastener",
+            (side * 0.393, 0.651, 0.183),
+            (0.025, 0.025, 0.023),
+            bronzeLit,
+        )
     tube(
         "Adjustable nose bridge",
-        [(-0.041, 0.755, 0.245), (-0.024, 0.772, 0.250), (0.024, 0.772, 0.250), (0.041, 0.755, 0.245)],
+        [
+            (-0.041, 0.755, 0.245),
+            (-0.024, 0.772, 0.250),
+            (0.024, 0.772, 0.250),
+            (0.041, 0.755, 0.245),
+        ],
         0.011,
         bronze,
     )
@@ -544,7 +748,13 @@ def arms(role):
     for side, suffix in [(1, "L"), (-1, "R")]:
         pivot("Arm_" + suffix, (side * 0.372, 0.29, 0.108))
         matArm = tint("Opaline fringe", "c3dbff" if blue else "c9edb1")
-        ball("Floating fin", (side * 0.385, 0.278, 0.180), (0.091, 0.126, 0.078), matArm, -side * 0.45)
+        ball(
+            "Floating fin",
+            (side * 0.385, 0.278, 0.180),
+            (0.091, 0.126, 0.078),
+            matArm,
+            -side * 0.45,
+        )
         ball(
             "Fin gleam",
             (side * 0.402, 0.309, 0.250),
@@ -574,7 +784,11 @@ def suit():
         c = s * 0.15
         loft(
             "Oxford sole",
-            [(0.002, c, 0.048, 0.113, 0.19), (0.018, c, 0.053, 0.115, 0.198), (0.032, c, 0.059, 0.110, 0.194)],
+            [
+                (0.002, c, 0.048, 0.113, 0.19),
+                (0.018, c, 0.053, 0.115, 0.198),
+                (0.032, c, 0.059, 0.110, 0.194),
+            ],
             shadow,
         )
         loft(
@@ -695,12 +909,22 @@ def suit():
     )
     panel(
         "Tie knot",
-        [(-0.045, 1.700, 0.183), (0.043, 1.700, 0.183), (0.025, 1.646, 0.198), (-0.025, 1.646, 0.198)],
+        [
+            (-0.045, 1.700, 0.183),
+            (0.043, 1.700, 0.183),
+            (0.025, 1.646, 0.198),
+            (-0.025, 1.646, 0.198),
+        ],
         tie,
     )
     panel(
         "Tie clip",
-        [(-0.026, 1.478, 0.197), (0.034, 1.482, 0.197), (0.034, 1.492, 0.198), (-0.026, 1.489, 0.198)],
+        [
+            (-0.026, 1.478, 0.197),
+            (0.034, 1.482, 0.197),
+            (0.034, 1.492, 0.198),
+            (-0.026, 1.489, 0.198),
+        ],
         brass,
         0.007,
         0.002,
@@ -727,7 +951,12 @@ def suit():
         )
         panel_s(
             "Collar leaf",
-            [(0.032, 1.714, 0.186), (0.115, 1.754, 0.140), (0.135, 1.690, 0.167), (0.082, 1.604, 0.185)],
+            [
+                (0.032, 1.714, 0.186),
+                (0.115, 1.754, 0.140),
+                (0.135, 1.690, 0.167),
+                (0.082, 1.604, 0.185),
+            ],
             collar,
         )
         tube(
@@ -743,14 +972,36 @@ def suit():
             thread,
             6,
         )
+        for k in range(15):
+            a = k / 15
+            b = a + 0.031
+            tube(
+                "Lapel pick stitch",
+                [
+                    (s * (0.233 - 0.177 * t), 1.552 - 0.301 * t, 0.156 + 0.017 * t)
+                    for t in (a, b)
+                ],
+                0.002,
+                thread,
+                5,
+            )
         panel_s(
             "Flapped pocket",
-            [(0.165, 1.084, 0.135), (0.286, 1.101, 0.081), (0.286, 1.052, 0.087), (0.163, 1.039, 0.139)],
+            [
+                (0.165, 1.084, 0.135),
+                (0.286, 1.101, 0.081),
+                (0.286, 1.052, 0.087),
+                (0.163, 1.039, 0.139),
+            ],
             satin,
         )
         tube(
             "Side dart",
-            [(s * 0.204, 1.389, 0.130), (s * 0.184, 1.260, 0.130), (s * 0.198, 1.113, 0.126)],
+            [
+                (s * 0.204, 1.389, 0.130),
+                (s * 0.184, 1.260, 0.130),
+                (s * 0.198, 1.113, 0.126),
+            ],
             0.0022,
             thread,
             6,
@@ -768,14 +1019,32 @@ def suit():
     )
     panel(
         "Breast welt",
-        [(0.138, 1.494, 0.152), (0.245, 1.514, 0.126), (0.245, 1.498, 0.132), (0.139, 1.480, 0.155)],
+        [
+            (0.138, 1.494, 0.152),
+            (0.245, 1.514, 0.126),
+            (0.245, 1.498, 0.132),
+            (0.139, 1.480, 0.155),
+        ],
         satin,
     )
     for j in range(4):
-        ball("Horn button", (0.018, 1.095 + j * 0.061, 0.173), (0.014, 0.014, 0.006), brass, sides=14, rings=8)
+        ball(
+            "Horn button",
+            (0.018, 1.095 + j * 0.061, 0.173),
+            (0.014, 0.014, 0.006),
+            brass,
+            sides=14,
+            rings=8,
+        )
     tube(
         "Center back vent",
-        [(0, 0.858, -0.197), (0, 1.030, -0.172), (0, 1.16, -0.15), (0, 1.412, -0.172), (0, 1.698, -0.166)],
+        [
+            (0, 0.858, -0.197),
+            (0, 1.030, -0.172),
+            (0, 1.16, -0.15),
+            (0, 1.412, -0.172),
+            (0, 1.698, -0.166),
+        ],
         0.0032,
         thread,
         6,
@@ -783,7 +1052,11 @@ def suit():
     for s in [-1, 1]:
         tube(
             "Back shoulder seam",
-            [(0, 1.706, -0.164), (s * 0.152, 1.681, -0.155), (s * 0.292, 1.633, -0.125)],
+            [
+                (0, 1.706, -0.164),
+                (s * 0.152, 1.681, -0.155),
+                (s * 0.292, 1.633, -0.125),
+            ],
             0.0028,
             thread,
             6,
@@ -811,7 +1084,11 @@ def suit():
     ]:
         loft(
             "Pressure gasket",
-            [(h, 0, 0, rx, 0.126), (h + 0.020, 0, 0, rx + 0.003, 0.130), (h + 0.027, 0, 0, rx - 0.003, 0.124)],
+            [
+                (h, 0, 0, rx, 0.126),
+                (h + 0.020, 0, 0, rx + 0.003, 0.130),
+                (h + 0.027, 0, 0, rx - 0.003, 0.124),
+            ],
             c,
         )
     for s, suffix in [(1, "L"), (-1, "R")]:
@@ -846,7 +1123,14 @@ def suit():
             collar,
             28,
         )
-        ball("Cufflink", (s * 0.456, 1.02, 0.089), (0.009, 0.014, 0.014), brass, sides=12, rings=8)
+        ball(
+            "Cufflink",
+            (s * 0.456, 1.02, 0.089),
+            (0.009, 0.014, 0.014),
+            brass,
+            sides=12,
+            rings=8,
+        )
         for j in range(3):
             ball(
                 "Sleeve button",
@@ -857,7 +1141,13 @@ def suit():
                 rings=8,
             )
         # Sculpted relaxed glove with four articulated fingers and thumb.
-        ball("Gloved palm", (s * 0.39, 0.944, 0.079), (0.067, 0.099, 0.052), glove, s * 0.045)
+        ball(
+            "Gloved palm",
+            (s * 0.39, 0.944, 0.079),
+            (0.067, 0.099, 0.052),
+            glove,
+            s * 0.045,
+        )
         for j in range(4):
             x = 0.347 + j * 0.027
             length = [0.069, 0.084, 0.080, 0.064][j]
@@ -891,7 +1181,14 @@ def suit():
 def visor(off):
     center = off + 0.435
     glass = mat("Clear pressure helmet", "c8f6ee", 0.16, 0.12, 0.096)
-    ball("Blown glass shell", (0, center, 0), (0.523, 0.525, 0.461), glass, sides=64, rings=36)
+    ball(
+        "Blown glass shell",
+        (0, center, 0),
+        (0.523, 0.525, 0.461),
+        glass,
+        sides=96,
+        rings=58,
+    )
     glint = tint("Visor reflection", "effbf6")
     for x0, z0, dx, dz, r in [
         (-0.367, 0.227, 0.076, 0.098, 0.006),
@@ -902,7 +1199,9 @@ def visor(off):
         for t in np.linspace(0, 1, 16):
             x = x0 + dx * t
             h = z0 + dz * t
-            depth = 0.463 * math.sqrt(max(0.001, 1 - (x / 0.523) ** 2 - (h / 0.525) ** 2))
+            depth = 0.463 * math.sqrt(
+                max(0.001, 1 - (x / 0.523) ** 2 - (h / 0.525) ** 2)
+            )
             path.append((x, center + h, depth))
         tube("Glass catchlight", path, r, glint, 7)
     for s in [-1, 1]:
@@ -920,6 +1219,9 @@ def merge_export(role):
     # Keep the source objects, materials and modifiers in the editable .blend.
     # Export a joined duplicate for each pivot to avoid drawing each bead alone.
     bpy.context.view_layer.update()
+    for obj in FACE_PATCHES:
+        obj.parent = PIVOTS["Head"]
+        obj.matrix_parent_inverse = obj.parent.matrix_world.inverted()
     if "--blend-dir" in sys.argv:
         dest = Path(sys.argv[sys.argv.index("--blend-dir") + 1])
         dest.mkdir(parents=True, exist_ok=True)
@@ -928,7 +1230,7 @@ def merge_export(role):
                 obj.parent = PIVOTS[name]
                 obj.matrix_parent_inverse = PIVOTS[name].matrix_world.inverted()
         bpy.ops.wm.save_as_mainfile(filepath=str((dest / (role + ".blend")).resolve()))
-    selection = []
+    selection = list(FACE_PATCHES)
     for name, objects in PARTS.items():
         parent = PIVOTS[name]
         bpy.ops.object.select_all(action="DESELECT")
@@ -965,6 +1267,8 @@ def merge_export(role):
         export_format="GLB",
         use_selection=True,
         export_animations=False,
+        export_morph_normal=False,
+        export_extras=True,
         export_texcoords=True,
         export_normals=True,
         export_yup=True,
@@ -976,6 +1280,7 @@ def merge_export(role):
 def build(role):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     PARTS.clear()
+    FACE_PATCHES.clear()
     MATS.clear()
     PIVOTS.clear()
     off = 1.900 if role == "mentor" else 0
@@ -984,6 +1289,7 @@ def build(role):
         suit()
     pivot("Head", (0, off + 0.448, 0))
     mantle(role, off)
+    sculpt_face(role, off)
     fringe(role, off)
     if role == "mentor":
         visor(off)

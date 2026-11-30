@@ -26,16 +26,25 @@ npm test
 
 ## Blender 角色模型
 
-游戏从 `public/assets/cast/` 加载四个 GLB。观测站和玩家头像共用新人模型。三只剧情猫的睁眼造型沿用首播设定中的浅色椭圆，闭眼与挤眼随剧情保留。羽啾的脸部图集包含眨眼、恼怒和放松的差分。
+游戏使用 Three.js 的 WebGL 2 渲染器，从 `public/assets/cast/` 加载四个 GLB。观测站与玩家头像复用新人模型的网格与材质，各自控制表情。羽啾的虹膜从上方的紫色过渡到下方的蓝色，三只宇宙猫沿用首播中的无瞳孔眼形。
 
-在装有 Blender 5.3 的机器上从项目根目录运行以下命令。将最后一个参数设为专用输出目录，生成的 `.blend` 可继续编辑，将对应 GLB 放回网页资源目录即可预览。
+羽啾有 36 个剧情表情，新人、折影和技术猫各有 12 个。运行游戏后打开 [角色模型](./models/) 即可切换角色、表情、立绘与三维近景。剧本按角色引用稳定的英文 ID，例如新人第一次踏进观测所用 `rookie('curious', 台词)`，羽啾听见走廊里多出第三下敲门声用 `chief('surprise', 台词)`。只调整台词的第一个参数即可同时切换场景面部和对话头像。眨眼和说话口型由运行时叠加。全部 ID 与中文名称可从 `src/expressions.mjs` 的 `expressionLabels` 读取。
+
+在装有 Blender 5.3 的机器上从项目根目录运行以下命令。示例将四个角色写入专用输出目录。生成的 `.blend` 可继续编辑，将对应 GLB 放回网页资源目录即可预览。
 
 ```sh
 blender --background --factory-startup --python-exit-code 1 --python art/chief/build.py -- ./notes/blender-studio
-blender --background --factory-startup --python-exit-code 1 --python art/build-cosmic-cats.py -- ./notes/blender-studio
+blender --background --factory-startup --python-exit-code 1 --python art/build-cosmic-cats.py -- ./notes/blender-studio --blend-dir ./notes/blender-studio
 ```
 
-羽啾的面部纹理原稿在 `art/chief/face.svg`。修改后用带有 CairoSVG 和 Pillow 的 Python 运行 `art/chief/paint-face.py` 更新图集，然后重建角色。
+羽啾的肤色和虹膜纹理原稿在 `art/chief/face.svg` 与 `art/chief/iris.svg`。修改后用带有 CairoSVG 的 Python 运行 `art/chief/paint-face.py` 生成纹理，然后重建角色。羽啾的眉、眼睑、视线和唇形由 `src/chief-expression-presets.json` 配置，三只猫的双眼和嘴形保存在各自 GLB 的形态键中。
+
+从网页实际使用的模型重新生成对话立绘时，在根目录运行以下命令。末尾可以追加要重绘的羽啾表情 ID，或猫的「角色-表情」ID。
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python art/chief/render-portraits.py -- public/assets/cast/chief.glb src/chief-expression-presets.json public/assets/campaign/portraits
+blender --background --factory-startup --python-exit-code 1 --python art/render-cat-portraits.py -- public/assets/cast public/assets/campaign/portraits
+```
 
 ## 角色与视觉来源
 

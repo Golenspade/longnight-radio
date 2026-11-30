@@ -6,10 +6,10 @@ const templates = new Map();
 
 // Keep one set of immutable textures and geometries across the HUD and station.
 // Every mount gets independent transforms for its pose and animation.
-export async function loadCastModel(role) {
-  if (!templates.has(role)) {
-    const url = new URL(`./assets/cast/${role}.glb`, document.baseURI);
-    templates.set(role, loader.loadAsync(url.href).then(({ scene }) => {
+export async function loadCastModel(role, directory = new URL('./assets/cast/', document.baseURI)) {
+  const url = new URL(`${role}.glb`, directory).href;
+  if (!templates.has(url)) {
+    templates.set(url, loader.loadAsync(url).then(({ scene }) => {
       scene.name = `cast-model-${role}`;
       scene.userData.castRole = role;
       scene.traverse(node => {
@@ -28,10 +28,10 @@ export async function loadCastModel(role) {
       });
       return scene;
     }).catch(error => {
-      templates.delete(role);
+      templates.delete(url);
       throw error;
     }));
   }
-  const template = await templates.get(role);
+  const template = await templates.get(url);
   return template.clone(true);
 }

@@ -91,6 +91,7 @@ let lastWrite = performance.now();
 let lastTick = performance.now();
 let lastDraw = '';
 let previousScene = '';
+let hudPose = 'wet';
 let lastChapter = state.stage;
 let lastRecordTotal = Object.keys(state.records).length;
 let lastWarning = state.warnings;
@@ -274,10 +275,11 @@ function renderNarrative(scene) {
   if (!$('modal').open) (choice ? $('dialogue-options').firstElementChild : $('dialogue-next'))?.focus({ preventScroll: true });
 }
 
-function portraitPose() {
+function portraitPose(scene) {
   if (state.result === 'bad') return 'dry';
   if (state.result === 'true' || state.result === 'hidden') return 'happy';
   if (state.water < 20) return 'dry';
+  if (scene?.line.speaker === 'rookie') return scene.line.pose;
   if (state.san < 39) return 'woozy';
   if (state.water < 50) return 'thirst';
   return state.phase === 'tune' ? 'listen' : 'wet';
@@ -324,7 +326,8 @@ function renderHud(scene) {
   setMeter('water', state.water);
   setMeter('san', state.san);
   setMeter('stability', state.stability, stabilityLimit(state));
-  setImage($('player-image'), `${assets}portraits/rookie-${portraitPose()}.webp`);
+  hudPose = portraitPose(scene);
+  setImage($('player-image'), `${assets}portraits/rookie-${hudPose}.webp`);
   setText($('objective-index'), `CH ${digits(state.stage + 1)}`);
   setText($('objective-code'), chapter.zone);
   setText($('stage-title'), chapter.name);
@@ -1117,7 +1120,7 @@ $('player-image').addEventListener('error', event => {
 document.addEventListener('click', () => { if (state.options.sound) void enableAudio(); }, { capture: true, once: true });
 motionPreference.addEventListener('change', render);
 render();
-mountPlayerPortrait($('player-canvas'), { getPose: portraitPose, reduced });
+mountPlayerPortrait($('player-canvas'), { getPose: () => hudPose, reduced });
 stageTimer = setTimeout(booted, 1500);
 try {
   world = createWorld({

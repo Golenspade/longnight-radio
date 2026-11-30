@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bindCatFace } from './cat-face.mjs';
 import { loadCastModel } from './cast-assets.mjs';
 
 export function mountPlayerPortrait(canvas, { getPose, reduced }) {
@@ -28,7 +29,7 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
   const frameSize = canvas.parentElement;
   const target = new THREE.Vector2();
   const gaze = new THREE.Vector2();
-  let pose;
+  let pose, animateFace;
   let lastDraw = 0;
   let changedSize = true;
   let lost = false;
@@ -85,6 +86,7 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
     observer.position.y = .018 * Math.sin(time * 2) - (pose === 'dry' ? .09 : 0);
     observer.scale.y = pose === 'dry' ? .78 : pose === 'thirst' ? .93 : 1;
     observer.rotation.set(.035 - gaze.y * .11, -.43 + gaze.x * .22, pose === 'woozy' ? -.24 : -.20);
+    animateFace(pose, time, false);
     renderer.render(scene, camera);
     if (!frameSize.dataset.render) frameSize.dataset.render = 'webgl';
   }
@@ -97,6 +99,7 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
     model.scale.setScalar(scale);
     model.position.copy(center).multiplyScalar(-scale);
     observer.add(model);
+    animateFace = bindCatFace(model, 'rookie');
     requestAnimationFrame(draw);
   }).catch(error => {
     resize.disconnect();

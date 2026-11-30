@@ -4,6 +4,7 @@ blender -b --factory-startup -P art/render-cat-portraits.py -- CAST_DIR OUT_DIR
 Optional trailing arguments restrict the run to individual states, e.g. mentor-note.
 """
 import math
+import runpy
 import sys
 from pathlib import Path
 
@@ -15,11 +16,8 @@ cast_dir, output_dir = map(Path, args[:2])
 only = set(args[2:])
 output_dir.mkdir(parents=True, exist_ok=True)
 rad = math.radians
-roles = {
-    'rookie': ['wet', 'thirst', 'dry', 'woozy', 'listen', 'happy'],
-    'mentor': ['normal', 'shock', 'sigh', 'pleased', 'note', 'tie'],
-    'tech': ['repair', 'smug', 'sales', 'count', 'serious', 'cheer'],
-}
+roles = runpy.run_path(str(Path(__file__).with_name("cat-expressions.py")))["EXPRESSIONS"]
+
 
 
 def xyz(x, forward, height):
@@ -146,6 +144,13 @@ def mentor_arm(side, target, elbow_hint):
 
 
 def pose(role,state):
+    # The exact production GLB sculpts are used for every expression portrait.
+    patches = [obj for obj in bpy.context.scene.objects if obj.get('catFacePart')]
+    if len(patches) != 3:
+        raise ValueError(f'{role} requires two sculpted eyes and a mouth')
+    for obj in patches:
+        for key in list(obj.data.shape_keys.key_blocks)[1:]:
+            key.value = float(key.name == state)
     head = bpy.data.objects['Head']
     left, right = [bpy.data.objects['Arm_'+s] for s in ('L','R')]
     for pivot in (head, left, right):
@@ -156,8 +161,18 @@ def pose(role,state):
     if role == 'mentor':
         moves={
             'normal':(1,-2,-6), 'shock':(-5,-8,5), 'sigh':(9,13,-14),
-            'pleased':(-4,-5,8), 'note':(8,1,5), 'tie':(4,-7,-8)}
+            'pleased':(-4,-5,8), 'note':(8,1,5), 'tie':(4,-7,-8),
+            'scrutinize':(7,10,-10), 'warn':(-6,-4,7), 'recall':(-8,10,12),
+            'concern':(8,-10,-8), 'proud':(-8,-4,4), 'farewell':(6,10,4)}
         head.rotation_euler=tuple(map(rad,moves[state]))
+        if state in ('warn','farewell'):
+            mentor_arm(1,xyz(.5,.25,1.83 if state=='warn' else 2.02),xyz(.73,.08,1.32))
+        if state=='recall':
+            mentor_arm(-1,xyz(-.22,.26,1.90),xyz(-.57,.15,1.37))
+        if state=='proud':
+            mentor_arm(1,xyz(-.04,.26,1.47),xyz(.55,.14,1.32))
+        if state=='concern':
+            mentor_arm(-1,xyz(-.14,.27,1.39),xyz(-.49,.13,1.27))
         if state=='shock':
             mentor_arm(-1,xyz(-.61,.21,1.98),xyz(-.75,.04,1.52))
             for i in range(3):
@@ -192,10 +207,23 @@ def pose(role,state):
           'dry':((1.23,1.02,.42),(3,-2,3),(.0,-.11)),
           'woozy':((1.02,1,.93),(5,17,11),(-.105,.00)),
           'listen':((.97,1,1.05),(-2,-10,14),(-.02,-.072)),
-          'happy':((.95,1,1.07),(-4,8,-7),(.00,-.073))}
+          'happy':((.95,1,1.07),(-4,8,-7),(.00,-.073)),
+          'curious':((.96,1,1.06),(-2,-6,12),(.02,-.08)),
+          'startled':((.89,.98,1.10),(-8,3,-9),(.00,-.05)),
+          'resolve':((1.03,1,.96),(3,-3,-4),(.0,-.02)),
+          'relief':((1.07,.99,.91),(2,8,6),(-.08,-.03)),
+          'doubt':((.99,1,1.01),(7,-12,9),(.03,-.05)),
+          'panic':((.92,1,1.02),(-8,18,-10),(-.08,.0))}
         root.scale,orient,(x,z)=configs[state]
         root.rotation_euler=tuple(map(rad,orient))
         root.location.x,root.location.z=x,z
+        if state in ('startled','panic'):
+            left.rotation_euler.y, right.rotation_euler.y = rad(-76), rad(60)
+        if state in ('curious','doubt'):
+            right.rotation_euler.y=rad(49)
+        if state=='resolve':
+            left.location.y-=.09
+            right.location.y-=.09
         if state=='dry':root.location.z=.20
         if state=='happy':
             for s,arm in [(1,left),(-1,right)]: arm.rotation_euler.y=rad(-s*48)
@@ -214,9 +242,11 @@ def pose(role,state):
         return
     moves={
        'repair':(10,6,-3), 'smug':(-3,-10,14), 'sales':(-6,-4,-5),
-       'count':(10,6,6), 'serious':(5,-4,-9), 'cheer':(-6,8,-8)}
+       'count':(10,6,6), 'serious':(5,-4,-9), 'cheer':(-6,8,-8),
+       'appraise':(6,11,-10),'bargain':(0,-10,10),'diagnose':(10,-3,5),
+       'idea':(-9,-8,-3),'overload':(7,16,-9),'victory':(-7,7,9)}
     root.rotation_euler=tuple(map(rad,moves[state]))
-    if state=='repair':
+    if state in ('repair','diagnose'):
         prop_spanner(material('Spanner steel',(.58,.69,.75),.64,.28))
     if state in ('count', 'sales', 'repair'):
         for s,arm in [(1,left),(-1,right)]:
@@ -231,13 +261,22 @@ def pose(role,state):
     if state=='sales':
         medal(.022,.20,.46,.144,gold,bright,-4)
         for x,z in [(-.23,.20),(.27,.26)]:glint(x,z,.035,bright)
-    if state=='cheer':
+    if state in ('cheer','victory'):
         for s,arm in [(1,left),(-1,right)]:
             arm.rotation_euler.y=rad(-s*80)
             arm.location.x+=s*.10
             arm.location.z+=.17
             arm.location.y-=.015
         for x,z,k in [(-.50,.73,.067),(.52,.76,.055),(.49,.58,.031)]:glint(x,z,k,bright)
+    if state in ('appraise','bargain'):
+        medal(-.23,.20,.43,.10,gold,bright,8)
+        right.rotation_euler.y=rad(56)
+    if state=='idea':
+        left.rotation_euler.y=rad(-68)
+        glint(.49,.89,.056,bright)
+    if state=='overload':
+        left.rotation_euler.y=rad(-63)
+        right.rotation_euler.y=rad(36)
     if state=='smug':
         glint(-.46,.76,.077,bright)
         left.rotation_euler.y=rad(-44)

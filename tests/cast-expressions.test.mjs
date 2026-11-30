@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import * as script from '../src/campaign-data.mjs';
+import { expressionLabels } from '../src/expressions.mjs';
+import { bindChiefFace } from '../src/chief-face.mjs';
+
+function readCast(role) {
+  const file = readFileSync(new URL(`../public/assets/cast/${role}.glb`, import.meta.url));
+  return JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12)).toString());
+}
+
+function* dialogueNodes(value) {
+  if (!value || typeof value !== 'object') return;
+  if (value.speaker && (value.text || value.prompt)) yield value;
+  for (const child of Object.values(value)) yield* dialogueNodes(child);
+}
+
+test('dialogue, choices and stat warnings point at registered character expressions', () => {
+  for (const { speaker, pose } of dialogueNodes(script)) {
+    assert.ok(Object.hasOwn(expressionLabels[speaker], pose), `${speaker}: ${pose}`);
+  }
+});
+
+test('every selectable expression has a corresponding WebP portrait asset', () => {
+  for (const [role, poses] of Object.entries(expressionLabels)) {
+    const keys = Object.keys(poses);
+    if (role === 'chief') assert.ok(keys.length > 32);
+    else assert.ok(keys.length <= 16 && keys.length > 0);
+    for (const id of keys) {
+      const portrait = readFileSync(new URL(`../public/assets/campaign/portraits/${role}-${id}.webp`, import.meta.url));
+      assert.equal(portrait.toString('ascii', 8, 12), 'WEBP');
+    }
+  }
+});
+
+test('exported cat faces start neutral and expose each script pose on both eyes and the mouth', () => {
+  for (const role of ['rookie', 'mentor', 'tech']) {
+    const gltf = readCast(role);
+    const patches = gltf.nodes.filter(node => node.extras?.catFacePart);
+    assert.deepEqual(patches.map(node => node.extras.catFacePart).sort(), ['eye', 'eye', 'mouth']);
+    for (const node of patches) {
+      const mesh = gltf.meshes[node.mesh];
+      const names = mesh.extras.targetNames;
+      for (const pose of Object.keys(expressionLabels[role])) {
+        assert.ok(names.includes(pose), `${role}/${node.name} lacks ${pose}`);
+      }
+      assert.ok((node.weights ?? mesh.weights ?? []).every(weight => weight === 0));
+    }
+  }
+});
+
+test('the chief opens in a resting pose and each still expression drives a distinct combination of exported shapes', () => {
+  const gltf = readCast('chief');
+  const surfaces = [];
+  for (const node of gltf.nodes) {
+    const mesh = gltf.meshes[node.mesh];
+    const names = mesh?.extras?.targetNames;
+    if (!names) continue;
+    const resting = node.weights ?? mesh.weights ?? names.map(() => 0);
+    surfaces.push({
+      morphTargetDictionary: Object.fromEntries(names.map((name, index) => [name, index])),
+      morphTargetInfluences: [...resting],
+    });
+  }
+  const setFace = bindChiefFace({ traverse: visit => surfaces.forEach(visit) });
+  const exportedRest = surfaces.flatMap(surface => surface.morphTargetInfluences);
+  setFace('normal', 0, false);
+  const scriptedRest = surfaces.flatMap(surface => surface.morphTargetInfluences);
+  assert.ok(scriptedRest.every((weight, i) => Math.abs(weight - exportedRest[i]) < 1e-6),
+    'opening the exported GLB should show the same resting face as the script');
+  const snapshots = new Set();
+  const poses = Object.keys(expressionLabels.chief);
+  for (const pose of poses) {
+    setFace(pose, 0, false);
+    snapshots.add(JSON.stringify(surfaces.flatMap(surface => surface.morphTargetInfluences)));
+  }
+  assert.equal(snapshots.size, poses.length);
+});

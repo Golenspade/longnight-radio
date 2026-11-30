@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512">
+<defs>
+  <linearGradient id="ring" x2="0" y2="1"><stop stop-color="#271641"/><stop offset=".53" stop-color="#605099"/><stop offset="1" stop-color="#5189ce"/></linearGradient>
+  <linearGradient id="stroma" x2="0" y2="1"><stop stop-color="#412261"/><stop offset=".22" stop-color="#68408d"/><stop offset=".37" stop-color="#9254c5"/><stop offset=".48" stop-color="#a078e1"/><stop offset=".60" stop-color="#6862df"/><stop offset=".78" stop-color="#398be7"/><stop offset="1" stop-color="#91cfff"/></linearGradient>
+  <linearGradient id="pupil" x2="0" y2="1"><stop stop-color="#38204f"/><stop offset=".48" stop-color="#563071"/><stop offset="1" stop-color="#6653ad"/></linearGradient>
+  <clipPath id="inset"><ellipse cx="128" cy="129" rx="117" ry="117"/></clipPath>
+</defs>
+<rect width="256" height="256" fill="url(#ring)"/>
+<ellipse cx="128" cy="128" rx="120" ry="122" fill="url(#stroma)"/>
+<g clip-path="url(#inset)">
+ <path d="M21 147c23 61 173 79 213-19-10 83-55 118-115 116-55-2-91-43-98-97" fill="#74b5ff" opacity=".52"/>
+ <path d="M31 166c35 64 139 69 185-8-18 59-58 82-99 80-45-1-73-29-86-72" fill="#a3daff" opacity=".67"/>
+ <g fill="none" stroke-linecap="round" stroke-width="2">
+  <path d="m43 146 8 12m-3-1 8 9m6 6 7 8m3-2 3 11m8-1 4 12m7-12 4 12m13-11 2 10m15-11 1 16m14-21-3 17m13-20-1 11m10-16-4 14m15-22-7 15m18-23-7 12m14-23-6 11" stroke="#d9e4ff" opacity=".55"/>
+  <path d="m33 126 13 10m-7-28 14 9m6-30 7 8m10-30 8 15m12-28 4 18m14-23 1 14m26-23-4 23m23-18-5 14m29-4-8 13m20 2-9 10" stroke="#b397df" opacity=".55"/>
+ </g>
+ <ellipse cx="127" cy="113" rx="30" ry="63" fill="#9e76d4" opacity=".70"/>
+ <path d="M128 58c20 0 29 22 27 47-1 30-9 55-22 69-4 4-7 3-11-1-13-16-21-48-21-72 0-25 9-43 27-43" fill="url(#pupil)"/>
+ <path d="M119 79c5-9 15-12 21-2 3 5 1 20-4 29l-6 13c-8-14-14-29-11-40" fill="#684187"/>
+ <path d="m119 164 8 6 9-7-4 11-5 4-5-5z" fill="#c6a1ef"/>
+</g>
+<path d="M9 108Q14 42 55 20Q96-3 135 4Q53 9 20 103Z" fill="#493057" opacity=".56"/>
+<ellipse cx="79" cy="68" rx="17.5" ry="12.5" transform="rotate(-17 79 68)" fill="#fff8ff"/>
+<ellipse cx="173" cy="164" rx="7.5" ry="6.5" fill="#e3f8ff"/>
+<path d="m61 187 3-6 2 6 5 2-6 2-2 6-2-6-5-2z" fill="#f1ecff" opacity=".9"/>
+</svg>

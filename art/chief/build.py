@@ -1,5 +1,7 @@
 """Build the articulated station chief in Blender. See README.md for invocation."""
 
+import itertools
+import json
 import sys
 from math import cos, exp, pi, sin, sqrt
 from pathlib import Path
@@ -65,7 +67,7 @@ def pigment(name, roughness, metal=0, texture=None):
         node.image.pack()
         # Painted complexion retains cheek and eye colour in the night station.
         mat.node_tree.links.new(node.outputs["Color"], bsdf.inputs["Emission Color"])
-        bsdf.inputs["Emission Strength"].default_value = 0.64
+        bsdf.inputs["Emission Strength"].default_value = 0.42
     else:
         node = nodes.new("ShaderNodeVertexColor")
         node.layer_name = "Pigment"
@@ -99,7 +101,7 @@ class Part:
                 verts.append(world(p) - self.pivot)
                 colors.append(rgb(c) if isinstance(c, str) else c)
                 if uv:
-                    texcoords.append(((p[0] - 188) / 352, 1 - (p[1] - 38) / 376))
+                    texcoords.append(((p[0] - 188) / 176, 1 - (p[1] - 38) / 188))
         for i in range(rows):
             for j in range(cols):
                 a = offset + i * stride + j
@@ -162,10 +164,10 @@ def oval(part, x, y, d, rx, ry, rd, color, mat=None):
             d + rd * cos(v) * cos(a),
         ), color
 
-    part.surface("oval", 7, 14, sample, mat or cloth, reverse=True)
+    part.surface("oval", 12, 24, sample, mat or cloth, reverse=True)
 
 
-def stroke(part, points, color, radius, *, mat=None, steps=None, sides=7):
+def stroke(part, points, color, radius, *, mat=None, steps=None, sides=9):
     path = [tuple(p) if len(p) == 4 else (*p, 1.0) for p in points]
 
     def sample(t, u):
@@ -259,10 +261,23 @@ def hair_lock(part, path, shade, back=False):
             c = mix_color(c, rgb("8a8499"), edgeInk * 0.65)
         return p, c
 
-    part.surface("hair", 20, 16, sample, hair, reverse=True)
+    # Raised, tapered flyaway ridges follow individual foreground locks.
+    if not back and part.node.name == "Head" and max(p[3] for p in path) > 6:
+        for angle, tint, radius in ((0.79, "c2bed3", 0.39), (1.22, "fffaff", 0.32)):
+            ridge = []
+            for i in range(12):
+                t = 0.16 + 0.79 * i / 11
+                u = (angle + 0.14 * sin(t * pi)) / TAU
+                p, _ = sample(t, u)
+                ridge.append(
+                    (p[0], p[1], p[2] + 0.12, max(0.015, sin(pi * i / 11) ** 0.6))
+                )
+            stroke(part, ridge, tint, radius, mat=hair, steps=24, sides=5)
+
+    part.surface("hair", 32, 26, sample, hair, reverse=True)
 
 
-def head_and_hair(head, lips):
+def head_and_hair(head, source):
     facial = [
         (51, 276, -6, 2, 2),
         (72, 276, -7, 51, 44),
@@ -282,22 +297,14 @@ def head_and_hair(head, lips):
         sockets = -0.9 * exp(-(((abs(x - 276) - 29) / 13) ** 2) - ((y - 154) / 7) ** 2)
         return x, y, d + front**3 * (nose + bridge + sockets)
 
-    loft(head, facial, "ffffff", sides=68, steps=40, sculpt=shape, mat=paint)
+    loft(head, facial, "ffffff", sides=104, steps=76, sculpt=shape, mat=paint)
     for sign in (-1, 1):
         oval(head, 276 + sign * 66, 158, -0.5, 10, 16, 8, "f1ccbf")
         oval(head, 276 + sign * 69, 158, 6, 4.8, 9, 3, "e6b6b2")
-    # Separate expressive lip under the curved face.
-    stroke(
-        lips,
-        [
-            (272, 194.9, 49.6, 0.12),
-            (274.8, 194.1, 50.7, 1),
-            (278, 194.3, 50.8, 0.85),
-            (280, 195, 49.6, 0.12),
-        ],
-        "ac7d7f",
-        0.85,
-    )
+    # Dedicated corneal, iris and eyelid surfaces have independent controls.
+    from facial_rig import make_face
+
+    make_face(head, source, facial, shape, world, curve, rgb, pigment, paint, cloth)
 
     # Fitted scalp drops from a short hairline in front to the nape behind.
     def cap(t, u):
@@ -310,7 +317,7 @@ def head_and_hair(head, lips):
             -8 + 68 * sin(v) * cos(a),
         ), mix_color(rgb("f1f0f6"), rgb("a5a3b8"), t * t * 0.75)
 
-    head.surface("scalp", 20, 48, cap, hair, reverse=True)
+    head.surface("scalp", 36, 84, cap, hair, reverse=True)
     # Back bob tapers into separate inward-turned and flipped ends.
     for i in range(19):
         a = 1.20 + i * (TAU - 2.40) / 18
@@ -513,6 +520,34 @@ def head_and_hair(head, lips):
         1.8,
     )
     stroke(head, [(320, 109, 72), (332, 104, 70)], "383343", 2)
+    # Leaf vein, gilt star mount, clasp hinge, and lacquer ridges are
+    # distinct in grazing light even when viewed from the side.
+    stroke(
+        head,
+        [(354, 13, -6, 0.1), (361, 9, -5, 1), (368, 6, -5, 0.8), (374, 3, -7, 0.08)],
+        "eaf4aa",
+        0.66,
+    )
+    oval(head, 153, 55, -9, 3.3, 2.8, 3.2, "fff1a6")
+    for x, y in [(315, 94), (326, 93)]:
+        oval(head, x, y, 76.5, 2.5, 1.5, 0.6, "a9da89")
+    stroke(
+        head,
+        [(318, 97, 76.6, 0.15), (321, 97.8, 77.2, 0.85), (323.5, 96, 76.8, 0.1)],
+        "77a95e",
+        0.63,
+    )
+    for sign in (-1, 1):
+        for k in range(3):
+            strand_path = [
+                (276 + sign * (36 + 4 * k), 54 + 2 * k, 32, 0.22),
+                (276 + sign * (70 + 4 * k), 92 + 4 * k, 23, 1.15),
+                (276 + sign * (83 + 3 * k), 158 + 2 * k, 25, 1.8),
+                (276 + sign * (69 + 4 * k), 201 + 5 * k, 34, 1.0),
+                (276 + sign * (47 + 2 * k), 225 + 5 * k, 37, 0.05),
+            ]
+            hair_lock(head, strand_path, "ebe9f2")
+
     # Fine black radio wires give the silver bob its long side silhouette.
     for s in (-1, 1):
         stroke(
@@ -633,7 +668,7 @@ def sleeves(arm, s):
         )
         return mix_color(rgb("f4f2eb"), rgb("9c9caa"), min(0.72, max(0, shadow) * 1.7))
 
-    loft(arm, sleeve, fabric, 32, 44, sculpt=folds)
+    loft(arm, sleeve, fabric, 52, 72, sculpt=folds)
     # Return the rolled hem inwards to give the hollow cuff actual thickness.
     loft(
         arm,
@@ -700,21 +735,68 @@ def sleeves(arm, s):
 
 
 def outfit(body):
-    loft(
-        body,
-        [
-            (203, 276, 2, 17, 14),
-            (219, 276, 1, 18, 14),
-            (244, 276, 0, 19, 17),
-            (251, 276, 0, 47, 24),
-            (264, 276, 0, 70, 27),
-            (281, 276, 0, 89, 32),
-            (298, 276, 1, 89, 36),
-            (320, 276, 0, 76, 34),
-        ],
-        "f8dacc",
-        44,
-    )
+    shoulders = [
+        (203, 276, 2, 17, 14),
+        (219, 276, 1, 18, 14),
+        (244, 276, 0, 19, 17),
+        (251, 276, 0, 47, 24),
+        (264, 276, 0, 70, 27),
+        (281, 276, 0, 89, 32),
+        (298, 276, 1, 89, 36),
+        (320, 276, 0, 76, 34),
+    ]
+    loft(body, shoulders, "f8dacc", 56, 40)
+
+    # The white undershirt crosses the bust diagonally, wraps over the left
+    # shoulder and returns around the back to the quilted coat neckline.
+    neckline = [
+        (-pi, 275),
+        (-2.7, 264),
+        (-2.15, 253),
+        (-1.45, 251.5),
+        (-0.98, 251.5),
+        (-0.66, 252.5),
+        (-0.39, 261),
+        (-0.16, 272),
+        (0.12, 283.5),
+        (0.42, 288),
+        (1.3, 289),
+        (2.2, 289),
+        (2.75, 286),
+        (pi, 275),
+    ]
+
+    def y_at_angle(a):
+        for (a0, y0), (a1, y1) in itertools.pairwise(neckline):
+            if a <= a1:
+                return lerp(y0, y1, (a - a0) / (a1 - a0))
+        return neckline[-1][1]
+
+    def shirt(t, a):
+        y = lerp(y_at_angle(a), 291.0, t)
+        lo, hi = 0.26, 0.88
+        for _ in range(15):
+            mid = (lo + hi) * 0.5
+            if curve(shoulders, mid)[0] < y:
+                lo = mid
+            else:
+                hi = mid
+        _, x, d, rx, rd = curve(shoulders, (lo + hi) * 0.5)
+        pleat = sin(12 * a - t * 2) ** 6 * t * 1.3
+        return (x + (rx + 1.45 + pleat) * sin(a), y, d + (rd + 1.9 + pleat) * cos(a))
+
+    def shirting(t, u):
+        a = 2 * pi * u - pi
+        return shirt(t, a), mix_color(
+            rgb("fffbf4"),
+            rgb("c3c2cf"),
+            0.1 + 0.29 * t * sin(12 * a - t * 2) ** 6 + 0.13 * (1 - cos(a)) * 0.5,
+        )
+
+    body.surface("Single shoulder undershirt", 15, 128, shirting, cloth, reverse=True)
+    hem = [shirt(0, -pi + 2 * pi * i / 100) for i in range(101)]
+    stroke(body, hem, "b2a9b2", 0.82, steps=120, sides=7)
+
     # Choker, translucent-looking enamel winged receiver.
     loft(
         body,
@@ -729,52 +811,86 @@ def outfit(body):
         10,
     )
     for s in (-1, 1):
+        wing = [
+            (8, 231.5),
+            (16, 231.5),
+            (24.5, 229),
+            (24, 232.6),
+            (20.7, 235.2),
+            (22.4, 234.9),
+            (20.5, 237.1),
+            (17.4, 238.4),
+            (13.2, 239.4),
+            (8, 237.8),
+        ]
+        outline = [(276 + s * x, y) for x, y in wing]
+        badge(body, outline, 23.5, "a9b6dc", 1.05)
         badge(
             body,
-            [
-                (276 + s * 8, 232),
-                (276 + s * 26, 229),
-                (276 + s * 24, 235),
-                (276 + s * 17, 239),
-                (276 + s * 8, 237),
-            ],
-            23,
-            "f1ebfa",
-            1.2,
+            [(276 + s * (x * 0.94), 235 + (y - 235) * 0.76) for x, y in wing],
+            24.8,
+            "f9f3ff",
+            0.7,
         )
-    badge(
-        body,
-        [
-            (265, 231),
-            (268, 227),
-            (284, 227),
-            (288, 231),
-            (287, 240),
-            (280, 243),
-            (268, 241),
-        ],
-        26,
-        "b6c9f2",
-        1.5,
-    )
-    badge(
-        body,
-        [
-            (269, 234),
-            (270, 230),
-            (273, 232),
-            (280, 232),
-            (282, 229),
-            (284, 236),
-            (281, 238),
-            (271, 238),
-        ],
-        28,
-        "85c1dd",
-        1,
-    )
+        for dx, dy in ((0, 0), (-2.1, 2.45)):
+            stroke(
+                body,
+                [
+                    (276 + s * (14 + dx), 235 + dy, 25.8),
+                    (276 + s * (18 + dx), 234.4 + dy, 25.9),
+                    (276 + s * (20.5 + dx), 233.1 + dy, 25.2),
+                ],
+                "c1c1e8",
+                0.46,
+                sides=6,
+            )
+    frame = [
+        (-10, -7),
+        (-7, -9),
+        (7, -9),
+        (10, -6.8),
+        (10, 5.3),
+        (7.5, 7.8),
+        (3, 7.8),
+        (1.4, 9.2),
+        (-1, 8),
+        (-7.5, 7.8),
+        (-10, 5.5),
+    ]
+    for scale, depth, color in [
+        (1.04, 26.8, "9aa7c5"),
+        (1, 28.2, "b5c6ed"),
+        (0.84, 29.2, "e1d5f4"),
+    ]:
+        badge(
+            body,
+            [(276 + x * scale, 235 + y * scale) for x, y in frame],
+            depth,
+            color,
+            0.85,
+        )
+    screen = [
+        (-6.2, -4.4),
+        (-5, -5.4),
+        (-3, -4),
+        (3.4, -4),
+        (5.1, -5.45),
+        (6.4, -4.3),
+        (6.4, 3.4),
+        (4.8, 5),
+        (-4.8, 5),
+        (-6.4, 3.4),
+    ]
+    badge(body, [(276 + x, 235 + y) for x, y in screen], 30.2, "71bdde", 0.85)
     for x in (273, 279):
-        stroke(body, [(x - 1, 234, 30), (x + 1, 234, 30)], "668bb9", 0.7)
+        oval(body, x, 235.1, 31.4, 0.8, 0.85, 0.4, "406598")
+    stroke(
+        body,
+        [(274.8, 237, 31.35), (276, 237.65, 31.5), (277.1, 237, 31.35)],
+        "5b7dac",
+        0.27,
+        sides=6,
+    )
     # Body beneath open coat: printed cotton tunic and ruffled shorts.
     inner = [
         (284, 276, -3, 67, 31),
@@ -848,7 +964,7 @@ def outfit(body):
             0.12 + 0.09 * cos(a * 12 + t * 4) + 0.30 * max(0, -cos(a)),
         )
 
-    loft(body, rows, coat_color, 72, 43, opening=0.32, sculpt=coat_pos)
+    loft(body, rows, coat_color, 104, 74, opening=0.32, sculpt=coat_pos)
     for s in (-1, 1):
         points = []
         for i in range(25):
@@ -949,8 +1065,43 @@ def outfit(body):
         buckle(body, x, 354, 50, 5, 9, "58575c")
     buckle(body, 270, 353, 55, 14, 16, "80ae88")
     buckle(body, 289, 353, 55, 16, 16, "80ae88")
-    badge(body, [(238, 274), (251, 253), (261, 259), (246, 280)], 34, "b6d8ea", 2)
-    oval(body, 254, 262, 38, 3, 3, 2, "33313b")
+    # The blue safety pin fastens the wrapped left shoulder panel.
+    pin = [
+        (238.3, 272.5),
+        (249.2, 255.4),
+        (251.5, 253.6),
+        (254.1, 254.1),
+        (259.4, 257.8),
+        (259.6, 260.5),
+        (247.1, 278.1),
+        (244.7, 278.5),
+        (238.7, 274.6),
+    ]
+    badge(body, pin, 28.95, "758aa3", 1.0)
+    badge(
+        body,
+        [(249 + (x - 249) * 0.92, 266 + (y - 266) * 0.95) for x, y in pin],
+        30.3,
+        "bddfed",
+        1.0,
+    )
+    oval(body, 253.4, 260.2, 31.9, 3.2, 3.25, 1.15, "8e9ca9")
+    oval(body, 253.4, 259.9, 33.1, 2.6, 2.65, 0.85, "323742")
+    oval(body, 252.8, 259.15, 33.85, 0.58, 0.52, 0.2, "f6fcf6")
+    for offset in (0, 4.1):
+        stroke(
+            body,
+            [
+                (239.6 + offset, 270.5 + offset * 0.53, 31.4),
+                (237 + offset, 273.4 + offset * 0.53, 31.5),
+                (237.2 + offset, 275 + offset * 0.53, 31.5),
+                (239 + offset, 275.3 + offset * 0.53, 31.5),
+                (240.8 + offset, 273 + offset * 0.53, 31.5),
+            ],
+            "7b91a7",
+            0.5,
+            sides=6,
+        )
     # Rear yoke, webbing, and trailing cable with two-prong plug.
     for s in (-1, 1):
         stroke(
@@ -1068,7 +1219,7 @@ def familiars(body):
             stroke(body, pts, rim, 1.5, steps=40, sides=6)
 
 
-def build(source, output):
+def build(source, output, config):
     global cloth, hair, paint
     if not bpy.app.background:
         raise RuntimeError(
@@ -1084,7 +1235,7 @@ def build(source, output):
     paint = pigment("Hand-painted complexion", 0.86, texture=source / "face.png")
     body = Part("Chief", (276, 1024, 0))
     head = Part("Head", (276, 227, 0), body)
-    lips = Part("Mouth", (276, 195, 50), head)
+    sys.path.insert(0, str(source))
     arms = [
         Part("Arm_" + side, (276 + sign * 85, 293, -7), body)
         for sign, side in [(-1, "L"), (1, "R")]
@@ -1094,9 +1245,16 @@ def build(source, output):
     for s, arm in zip((-1, 1), arms):
         leg(body, s)
         sleeves(arm, s)
-    head_and_hair(head, lips)
-    for part in [body, head, lips, *arms]:
+    head_and_hair(head, source)
+    for part in [body, head, *arms]:
         part.finish()
+    from facial_rig import apply_expression
+
+    apply_expression(
+        bpy.context.scene.objects,
+        json.loads(config.read_text(encoding="utf-8"))["normal"],
+    )
+    bpy.context.view_layer.update()
     output.mkdir(parents=True, exist_ok=True)
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(output / "chief.blend"))
@@ -1104,13 +1262,18 @@ def build(source, output):
         filepath=str(output / "chief.glb"),
         export_format="GLB",
         export_animations=False,
+        export_morph_normal=False,
         export_cameras=False,
         export_lights=False,
     )
 
 
 if __name__ == "__main__":
-    build(
-        Path(__file__).resolve().parent,
-        Path(sys.argv[sys.argv.index("--") + 1]).resolve(),
+    source = Path(__file__).resolve().parent
+    args = sys.argv[sys.argv.index("--") + 1 :]
+    config = (
+        Path(args[1])
+        if len(args) > 1
+        else source.parents[1] / "src/chief-expression-presets.json"
     )
+    build(source, Path(args[0]).resolve(), config)
