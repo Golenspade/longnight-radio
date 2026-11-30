@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#263a38">
+  <title>道具图鉴 · CHUXSA</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="mast"><div><span lang="en">CHUXSA</span><h1>道具图鉴</h1></div><nav><a href="../models/">角色模型</a><a href="../">返回游戏</a></nav></header>
+  <main>
+    <section class="catalog" aria-label="局内道具"><div id="items"></div></section>
+    <section class="inspector" aria-labelledby="name">
+      <div class="stage" id="stage">
+        <canvas aria-label="道具三维模型，可拖动旋转、滚轮或双指缩放，方向键旋转" tabindex="0" hidden></canvas>
+        <img id="illustration" alt="">
+        <output aria-live="polite" id="status" hidden></output>
+      </div>
+      <div class="controls">
+        <div class="switch" role="group" aria-label="显示方式">
+          <button id="show-model" type="button" aria-pressed="true">3D 模型</button><button id="show-icon" type="button" aria-pressed="false">2D 图标</button>
+        </div>
+        <div class="angles"><button id="turn" type="button">转至另一面</button><button id="reset" type="button">视角复位</button></div>
+      </div>
+      <div class="detail">
+        <h2 id="name"></h2>
+        <div id="forms" role="group" aria-label="剧情形态" hidden></div>
+        <p id="detail"></p>
+        <a id="download" download>下载模型</a>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="./viewer.mjs"></script>
+</body>
+</html>

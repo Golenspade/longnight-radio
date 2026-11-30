@@ -157,3 +157,7 @@
   .signal-transport { gap: 5px; }
   .signal-transport .signal-badge { width: 43px; }
 }
+
+.modal[data-kind='prop-catalog'] { width: min(1080px, 96vw); max-width: 96vw; }
+.prop-catalog-frame { display: block; width: 100%; height: min(670px, 69dvh); min-height: 260px; border: 0; background: #e5eae1; }
+.modal[data-kind='prop-catalog'] .service-actions { margin: 5px 0 0; }

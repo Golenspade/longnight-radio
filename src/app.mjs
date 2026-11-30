@@ -653,6 +653,7 @@ $('modal').addEventListener('close', () => {
   releaseRecording?.();
   releaseRecording = null;
   itemView.mount();
+  $('modal-body')?.querySelector('.prop-catalog-frame')?.remove();
   modalKind = '';
   lastTick = performance.now();
   const scene = currentScene(state);
@@ -708,6 +709,15 @@ function handoff(keys) {
   changed(true);
 }
 
+function openPropCatalog(returnTo, returnLabel) {
+  makeDialog('CHUXSA', '道具图鉴', body => {
+    const frame = node('iframe', 'prop-catalog-frame');
+    frame.src = './props/?embedded=1';
+    frame.title = '局内道具的三维模型与图标';
+    body.append(frame, serviceUI.actions(button(returnLabel, returnTo)));
+  }, 'prop-catalog');
+}
+
 function showShop() {
   if (state.stage < 1 || state.phase === 'end' || currentScene(state)) return;
   makeDialog('蓝色猫的百货摊', '技术猫商店', body => {
@@ -716,7 +726,7 @@ function showShop() {
     merchant.src = `${assets}portraits/tech-smug.webp`;
     merchant.alt = '';
     overview.append(merchant, serviceUI.summary([['星币', state.coins], ['限量改装已买', `${state.owned.length} / ${gear.length}`]]));
-    body.append(overview);
+    body.append(overview, serviceUI.actions(button('道具图鉴', () => openPropCatalog(showShop, '返回商店'))));
     const shelves = node('div', 'service-shelves');
     const categories = [
       serviceUI.shelf('常驻补给', supplies.map(shopCard), 'service-consumables'),
@@ -756,6 +766,7 @@ function buyItem(id) {
 
 function showBag() {
   makeDialog('RX–07 / 随身行囊', '补给与纸条', body => {
+    body.append(serviceUI.actions(button('道具图鉴', () => openPropCatalog(showBag, '返回行囊'))));
     const inventory = [...supplies, drops[0]].filter(item => state.stock[item.id]);
     body.append(serviceUI.summary([['含水量', `${Math.ceil(state.water)}%`], ['San', `${Math.ceil(state.san)}%`],
       ['稳定度', `${Math.ceil(state.stability)}%`]]));

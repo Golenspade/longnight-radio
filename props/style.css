@@ -1,0 +1,62 @@
+:root {
+  color-scheme: light;
+  --ink: #203631;
+  --muted: #526760;
+  --border: #adbbb0;
+  --paper: #f6f6ea;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: #e5eae1;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, a { font: inherit; }
+button { cursor: pointer; color: inherit; }
+button:disabled { opacity: .46; cursor: default; }
+a { color: #285448; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid #236d73; outline-offset: 2px; }
+[hidden] { display: none !important; }
+.mast { background: #243834; color: #f6f6e8; padding: 13px max(20px,calc((100% - 1180px)/2)); display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+.mast > div, nav, .controls, .angles, .switch, #forms { display: flex; align-items: center; }
+.mast > div, nav { gap: 17px; }
+.mast span { color: #d5e5a4; font: bold 19px/1 ui-monospace, monospace; letter-spacing: .1em; }
+h1 { margin: 0; font-size: 17px; font-weight: 550; }
+nav a { color: inherit; font-size: 13px; }
+main { width: min(calc(100% - 36px),1180px); margin: 22px auto; display: grid; grid-template-columns: minmax(240px, .78fr) minmax(0, 1.75fr); align-items: start; gap: 20px; }
+.catalog, .inspector { min-width: 0; }
+#items { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+.entry { position: relative; display: grid; gap: 3px; justify-items: center; align-content: center; width: 100%; min-height: 98px; padding: 6px 2px; background: #f1f3e9; border: 1px solid #c4cec1; border-radius: 4px; font-size: 12px; font-weight: 600; line-height: 1.3; }
+.entry[aria-pressed="true"] { border-color: #48654c; background: #e4edca; box-shadow: inset 0 0 0 1px #48654c; }
+.entry:hover { border-color: #758a72; }
+.entry img { width: min(100%,76px); height: 65px; object-fit: contain; }
+.inspector { overflow: hidden; border: 1px solid var(--border); border-radius: 5px; background: var(--paper); }
+.stage { position: relative; display: grid; place-items: center; width: 100%; height: clamp(285px, 49dvh, 560px); overflow: hidden; background: radial-gradient(ellipse at 49% 41%, #708683 0%, #516965 65%, #3f5654 100%); }
+.stage canvas { width: 100%; height: 100%; touch-action: none; }
+#illustration { position: absolute; height: 82%; width: 86%; object-fit: contain; pointer-events: none; }
+output { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: #253c36e8; color: white; border-radius: 5px; padding: 4px 10px; white-space: nowrap; font-size: 13px; }
+.controls { justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; padding: 8px 12px; border-block: 1px solid var(--border); background: #ebefe1; }
+.angles, .switch, #forms { gap: 4px; }
+.controls button, #forms button { padding: 5px 9px; min-height: 34px; border: 1px solid var(--border); background: transparent; border-radius: 4px; font-size: 13px; }
+button[aria-pressed="true"]:not(.entry) { color: #fff; background: #355447; border-color: #355447; }
+.detail { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; align-items: center; padding: 14px 17px 17px; }
+.detail h2 { font-size: clamp(19px,2vw,26px); line-height: 1.35; margin: 0; }
+.detail p { grid-column: 1/-1; margin: 1px 0; font-size: 14px; color: var(--muted); }
+#download { grid-column: 1/-1; justify-self: start; font-size: 12px; }
+body.embedded .mast { display: none; }
+body.embedded main { width: calc(100% - 16px); margin: 8px auto; gap: 9px; }
+@media (max-width:780px) {
+  main { gap: 10px; grid-template-columns: minmax(180px,.65fr) minmax(0,1.55fr); }
+  #items { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:600px) {
+  .mast { padding: 9px 12px; } .mast > div, nav { gap: 9px; }
+  .mast span { font-size: 15px; } h1 { font-size: 16px; }
+  main, body.embedded main { display: flex; flex-direction: column; width: calc(100% - 16px); margin: 8px auto; gap: 8px; }
+  .catalog, .inspector { width: 100%; }
+  #items { display: grid; grid-template-rows: repeat(2,auto); grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: max(76px,calc((100% - 15px)/4)); gap: 4px; overflow-x: auto; padding: 2px 2px 5px; overscroll-behavior-x: contain; }
+  .entry { gap: 1px; min-height: 71px; padding: 3px 2px; font-size: 11px; }
+  .entry img { width: 53px; height: 45px; }
+  .stage { height: clamp(215px, 38dvh, 375px); }
+  .controls { padding: 6px; } .controls button, #forms button { padding: 4px 6px; font-size: 12px; }
+  .detail { padding: 10px; }
+}
