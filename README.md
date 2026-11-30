@@ -37,7 +37,9 @@ blender --background --factory-startup --python-exit-code 1 --python art/chief/b
 blender --background --factory-startup --python-exit-code 1 --python art/build-cosmic-cats.py -- ./notes/blender-studio --blend-dir ./notes/blender-studio
 ```
 
-羽啾的肤色和虹膜纹理原稿在 `art/chief/face.svg` 与 `art/chief/iris.svg`。修改后用带有 CairoSVG 的 Python 运行 `art/chief/paint-face.py` 生成纹理，然后重建角色。羽啾的眉、眼睑、视线和唇形由 `src/chief-expression-presets.json` 配置，三只猫的双眼和嘴形保存在各自 GLB 的形态键中。
+羽啾的肤色和虹膜纹理原稿在 `art/chief/face.svg` 与 `art/chief/iris.svg`。修改后用带有 CairoSVG 和 Pillow 的 Python 运行 `art/chief/paint-face.py` 生成纹理，然后重建角色。羽啾的眉、眼睑、视线和唇形由 `src/chief-expression-presets.json` 配置，三只猫的双眼和嘴形保存在各自 GLB 的形态键中。
+
+羽啾发型的底发、分片刘海、侧鬓和后发在 `art/chief/hair.py` 构建，`paint-hair.py` 绘制沿发流的银灰纹理。外套面料、内搭、绗缝领、里衬、织带、镍扣和釉面配饰可在 `art/chief/wardrobe.py` 独立调整。用带有 NumPy 和 Pillow 的 Python 运行 `art/chief/weave-maps.py` 可重绘衣料法线、粗糙度和外套印花。印花与织纹使用两套 UV，调整图案时可以保留布料的经纬密度。
 
 从网页实际使用的模型重新生成对话立绘时，在根目录运行以下命令。末尾可以追加要重绘的羽啾表情 ID，或猫的「角色-表情」ID。
 

@@ -1,18 +1,27 @@
-"""Construct the deformable facial features in design-sheet coordinates."""
+"""Animate the original station chief portrait on the curved facial surface."""
 
+from bisect import bisect_right
 from functools import lru_cache
-from math import asin, cos, exp, pi, sin
+from math import asin, cos, pi, sin
 
 import bpy
 
 
-def make_face(
-    head, source, sections, facial_shape, world, curve, rgb, pigment, skin, cloth
-):
-    @lru_cache(maxsize=16384)
+def clamp(value):
+    return min(1, max(0, value))
+
+
+def interpolate(x, axis, values):
+    i = min(len(axis) - 2, max(0, bisect_right(axis, x) - 1))
+    t = clamp((x - axis[i]) / (axis[i + 1] - axis[i]))
+    return values[i] + t * (values[i + 1] - values[i])
+
+
+def make_face(head, sections, facial_shape, world, curve, rgb, skin, cloth):
+    @lru_cache(maxsize=32768)
     def section(y):
         lo, hi = 0.0, 1.0
-        for _ in range(16):
+        for _ in range(15):
             t = (lo + hi) * 0.5
             if curve(sections, t)[0] < y:
                 lo = t
@@ -21,305 +30,273 @@ def make_face(
         return curve(sections, (lo + hi) * 0.5)
 
     def cheek(x, y):
-        _, cx, center, rx, rd = section(round(y, 3))
-        nx = min(0.99999, max(-0.99999, (x - cx) / rx))
-        a = asin(nx)
-        return facial_shape(x, y, center + rd * cos(a), 0, a)[2]
+        _, cx, depth, rx, rd = section(round(y, 3))
+        a = asin(min(0.99999, max(-0.99999, (x - cx) / rx)))
+        return facial_shape(x, y, depth + rd * cos(a), 0, a)[2]
 
-    iris = pigment("Iris - violet to glacial blue", 0.49, texture=source / "iris.png")
-    iris.node_tree.nodes.get("Principled BSDF").inputs[
-        "Emission Strength"
-    ].default_value = 0.38
-    # Stitch profiles into each shader/pivot separately. Only export shape keys
-    # which actually displace this surface so the eye rig fits mobile WebGL.
-    layers = {}
+    def pos(x, y, d):
+        return world((x, y, d)) - head.pivot
 
-    def surface(
-        name, material, rows, cols, sample, controls, color, uv=None, flip=False
-    ):
-        vertices, faces, pigments, texcoords, deltas = layers.setdefault(
-            name, ([], [], [], [], {})
-        )
-        start = len(vertices)
-        for key in controls:
-            if key not in deltas:
-                deltas[key] = [(0, 0, 0)] * start
-        for row in range(rows + 1):
-            for col in range(cols + 1):
-                t, u = row / rows, col / cols
-                p = sample(t, u, None)
-                pos = world(p) - head.pivot
-                vertices.append(pos)
-                pigments.append(rgb(color(t, u) if callable(color) else color))
-                if uv:
-                    texcoords.append(uv(t, u, p))
-                for key, values in deltas.items():
-                    values.append(
-                        world(sample(t, u, key)) - head.pivot - pos
-                        if key in controls
-                        else (0, 0, 0)
-                    )
-        for row in range(rows):
-            for col in range(cols):
-                a = start + row * (cols + 1) + col
-                f = (a, a + 1, a + cols + 2, a + cols + 1)
-                faces.append(f[::-1] if flip else f)
-        materials[name] = material
+    # Points on the archived SVG raster define a contoured face patch. Its
+    # borders stay welded in screen projection as lashes, brows and iris move.
+    knots = (218, 222, 226, 229, 232, 236, 240, 245, 250, 255, 260, 263, 267, 271)
+    upper = (
+        154,
+        153,
+        154,
+        156.7,
+        152.5,
+        149.6,
+        148.5,
+        148.2,
+        148.8,
+        150.5,
+        153.3,
+        154.8,
+        155.1,
+        155.1,
+    )
+    lower = (
+        154.2,
+        153.3,
+        156.2,
+        164,
+        167.4,
+        169.6,
+        170.5,
+        170.6,
+        169.3,
+        166.9,
+        160.8,
+        155.3,
+        155.5,
+        155.5,
+    )
 
-    materials = {}
     for left in (True, False):
         side = "L" if left else "R"
-        lift = "Upper" + side
-        brow_lift = "Brow" + side
-
-        def eye(t, u, key, element, left=left, side=side, lift=lift):
-            # u always runs from the outer canthus to the tear duct.
-            x = 225.3 + 37.9 * u
-            cen = 153.7 + 3.1 * u
-            arc = max(0.0002, sin(pi * u)) ** 0.71
-            slant = 14.0 * (u - 0.5) * arc if key == "Slant" else 0
-            center = cen + slant
-            aperture = 11.5 + (9.5 if key == lift else 0)
-            upper = center - arc * aperture
-            lower = center + arc * (10.6 - (5.5 if key == "Lower" else 0))
-            if key == "Close" + side:
-                upper = center + arc * 3.4
-                lower = upper
-            lash_thickness = (0.42 + 3.20 * max(0, sin(pi * u)) ** 0.65) * (
-                1.16 - 0.33 * u
-            )
-            top = cen - 23 * arc - 0.35
-            bottom = cen + 20 * arc + 0.35
-            if element == "white":
-                y = cen + arc * (-19.0 + t * 34.5)
-            elif element == "upper":
-                y = top + t * (upper - top)
-            elif element == "lower":
-                y = lower + t * (bottom - lower)
-            elif element == "lash":
-                y = upper - (1 - t) * lash_thickness
-            elif element == "lowerLine":
-                y = lower + (0.56 * t - 0.25) * arc
-            elif element == "crease":
-                y = upper - 3.7 * arc - 0.7 * t * arc
-            else:
-                raise ValueError(element)
-            # Corneal bulge and compressible lid pads emerge from the face.
-            dome = 3.25 * arc * max(0, 1 - ((y - cen) / (23 * arc + 2)) ** 2)
-            forward = cheek(x, y) + dome
-            if element == "white":
-                forward += 0.32
-            elif element in ("upper", "lower"):
-                edge = t if element == "upper" else 1 - t
-                forward += 0.08 + (2.03 + 0.42 * arc) * sin(edge * pi / 2) ** 0.82
-            else:
-                # Keep the liner above the raised lid pad at its thickest point.
-                # The outer skin lip reaches 2.53 units above the corneal dome.
-                forward += 3.35 if element == "lash" else 2.8
-            if key == "Close" + side and element != "white":
-                forward += 1.18 * arc
-            return (x if left else 552 - x, y, forward)
-
-        skin_uv = lambda t, u, p: ((p[0] - 188) / 176, 1 - (p[1] - 38) / 188)
-        keys = [lift, "Lower", "Slant", "Close" + side]
-        # Lacquered sclera, upper/lower eyelid skin, lashline and socket crease.
-        for name, mat, element, rows, shade, morph, coord in [
-            (
-                "Sclera",
-                cloth,
-                "white",
-                12,
-                lambda t, u: "fff7f2" if 0.32 < t else "eadde7",
-                [],
-                None,
-            ),
-            ("Eyelids", skin, "upper", 9, "ffffff", keys, skin_uv),
-            ("Eyelids", skin, "lower", 8, "ffffff", keys, skin_uv),
-            ("Lashes and brows", cloth, "lash", 3, "352338", keys, None),
-            ("Lashes and brows", cloth, "lowerLine", 2, "b3858b", keys, None),
-            ("Lashes and brows", cloth, "crease", 2, "c89597", keys, None),
-        ]:
-            surface(
-                name,
-                mat,
-                rows,
-                40,
-                lambda t, u, k, e=element: eye(t, u, k, e),
-                morph,
-                shade,
-                coord,
-                left,
-            )
-
-        def disc(t, u, k, left=left):
-            a = u * 2 * pi
-            gaze_x = 0.0 if k != "GazeX" else (2.6 if left else -2.6)
-            gaze_y = 2.6 if k == "GazeY" else 0
-            x = 245.4 + gaze_x + 11.35 * t * cos(a)
-            y = 154.1 + gaze_y + 14.75 * t * sin(a)
-            along = (x - 225.3) / 37.9
-            arc = max(0.0002, sin(pi * along)) ** 0.71
-            cen = 153.7 + 3.1 * along
-            d = (
-                cheek(x, y)
-                + 3.25 * arc * max(0, 1 - ((y - cen) / (23 * arc + 2)) ** 2)
-                + 0.68
-                + 0.52 * (1 - t * t)
-            )
-            return (x if left else 552 - x, y, d)
-
-        def iris_uv(t, u, p, left=left):
-            # Keep the main catchlight on the same side in both eyes.
-            return (
-                0.5 + (0.5 if left else -0.5) * t * cos(u * 2 * pi),
-                0.5 - 0.5 * t * sin(u * 2 * pi),
-            )
-
-        surface(
-            "Irides", iris, 9, 64, disc, ["GazeX", "GazeY"], "ffffff", iris_uv, not left
-        )
-
-        # Sharp eyelashes project out of the outer corner. On a blink they
-        # travel with the moving edge of the upper lid.
-        for anchor, width, height in (
-            (0.075, 3.8, 2.9),
-            (0.16, 2.8, 3.2),
-            (0.25, 2, 2.0),
-        ):
-
-            def flick(t, u, k, anchor=anchor, width=width, height=height, left=left):
-                a = anchor + 0.065 * (u - 0.5) * (1 - t)
-                x, y, d = eye(1, a, k, "lash")
-                return (
-                    x + (-1 if left else 1) * width * t,
-                    y - 1 - height * t,
-                    d + 0.22 - 0.8 * t,
+        keys = [
+            "Upper" + side,
+            "Close" + side,
+            "Lower",
+            "Slant",
+            "Brow" + side,
+            "BrowKnit",
+            "Arch",
+            "GazeX",
+            "GazeY",
+        ]
+        uv, vertices, faces, normals = [], [], [], []
+        morphs = {k: [] for k in keys}
+        columns = 48
+        for col in range(columns + 1):
+            sx = 218 + 53 * col / columns
+            top = interpolate(sx, knots, upper)
+            bottom = interpolate(sx, knots, lower)
+            arc = clamp((sx - 221) / 12) * clamp((265 - sx) / 12)
+            u = clamp((sx - 226) / 36)
+            brow = clamp((sx - 221) / 8) * clamp((262 - sx) / 10)
+            cutoff = clamp((sx - 218) / 5) * clamp((271 - sx) / 5)
+            # Two rows through the lip of the upper eyelid keep its tapered
+            # charcoal edge readable as the painted eye closes.
+            heights = [
+                115,
+                122,
+                128.5,
+                135,
+                top - 6.0,
+                top - 2.35,
+                top,
+                bottom,
+                bottom + 2.0,
+                178,
+                186,
+            ]
+            divisions = [2, 3, 4, 4, 3, 3, 12, 2, 3, 4]
+            rows = []
+            for i, n in enumerate(divisions):
+                for j in range(n):
+                    rows.append(heights[i] + (heights[i + 1] - heights[i]) * j / n)
+            rows.append(heights[-1])
+            for sy in rows:
+                x = 276 + (sx - 276) * (176 / 188)
+                if not left:
+                    x = 552 - x
+                uv.append(((x - 188) / 176, 1 - (sy - 38) / 188))
+                depth = cheek(x, sy) + 0.38
+                vertices.append(pos(x, sy, depth))
+                dx = world((x + 0.2, sy, cheek(x + 0.2, sy))) - world(
+                    (x - 0.2, sy, cheek(x - 0.2, sy))
                 )
-
-            surface(
-                "Lashes and brows", cloth, 4, 4, flick, keys, "493044", flip=not left
-            )
-
-        def brow(t, u, k, left=left, brow_lift=brow_lift):
-            x = 226 + 32 * u
-            y = 137.2 - 4.8 * sin(pi * u) - 1.7 * u
-            if k == brow_lift:
-                y -= 7.0
-            elif k == "BrowKnit":
-                y -= 6.8 * (u - 0.18)
-            elif k == "Arch":
-                y -= 5.7 * sin(pi * u)
-            thickness = 0.40 + 2.32 * sin(pi * u) ** 0.69
-            y += t * thickness
-            return x if left else 552 - x, y, cheek(x, y) + 0.58
-
-        surface(
-            "Lashes and brows",
-            cloth,
-            3,
-            32,
-            brow,
-            [brow_lift, "BrowKnit", "Arch"],
-            "947386",
-            flip=left,
-        )
-
-    def mouth(t, u, k, element):
-        q = 2 * u - 1
-        arc = max(0.001, 1 - q * q)
-        width = 7.4 + (3.8 if k == "Width" else 0)
-        x = 276 + width * q + (2.25 if k == "Shift" else 0)
-        y = 195.0
-        if k == "Smile":
-            y += 1.25 - 4.3 * q * q
-        elif k == "Smirk":
-            y += 2.8 * q
-        opening = 0.56 + (8.8 if k == "Gap" else 0)
-        upper = (
-            y
-            - arc * 0.42
-            - arc * 0.17 * opening
-            - 0.38 * exp(-(((abs(q) - 0.24) / 0.18) ** 2))
-        )
-        lower = y + arc * 0.45 + arc * 0.82 * opening
-        if element == "opening":
-            h = upper + (lower - upper) * t
-        elif element == "lip":
-            h = lower + (t * 0.86 - 0.22) * arc
-        elif element == "tooth":
-            h = upper + (0.06 + 0.21 * t) * (lower - upper)
-        elif element == "tongue":
-            h = lower - (0.07 + 0.22 * t) * (lower - upper)
-        else:
-            raise ValueError(element)
-        depth = cheek(x, h) + 0.4 + 0.28 * arc
-        if element != "opening":
-            depth += 0.18
-        return x, h, depth
-
-    controls = ["Gap", "Width", "Smile", "Smirk", "Shift"]
-    for element, shade in [
-        ("opening", "854559"),
-        ("tooth", "fff1e6"),
-        ("tongue", "ec99a5"),
-        ("lip", "d6a19a"),
-    ]:
-        surface(
-            "Lips",
-            cloth,
-            4,
-            36,
-            lambda t, u, k, e=element: mouth(t, u, k, e),
-            controls,
-            shade,
-            flip=True,
-        )
-
-    for name, (verts, faces, colors, uvs, deltas) in layers.items():
-        mesh = bpy.data.meshes.new(name)
-        mesh.from_pydata(verts, [], faces)
-        mesh.materials.append(materials[name])
-        mesh.update()
-        ob = bpy.data.objects.new(name, mesh)
-        bpy.context.collection.objects.link(ob)
-        ob.parent = head.node
-        if uvs:
-            layer = mesh.uv_layers.new(name="Paint")
-            for loop in mesh.loops:
-                layer.data[loop.index].uv = uvs[loop.vertex_index]
-        else:
-            layer = mesh.color_attributes.new(
-                name="Pigment", type="BYTE_COLOR", domain="POINT"
-            )
-            for i, rgba in enumerate(colors):
-                layer.data[i].color = rgba
-        for poly in mesh.polygons:
-            poly.use_smooth = True
-        if name == "Eyelids":
-            # Carry the cheek's smooth normal field across the outer lid margins.
-            # This prevents the conforming skin patch from shading like an eye bag.
-            normals = []
-            for u, v in uvs:
-                x, y = 188 + 176 * u, 38 + 188 * (1 - v)
-                dx = world((x + 0.2, y, cheek(x + 0.2, y))) - world(
-                    (x - 0.2, y, cheek(x - 0.2, y))
-                )
-                dy = world((x, y + 0.2, cheek(x, y + 0.2))) - world(
-                    (x, y - 0.2, cheek(x, y - 0.2))
+                dy = world((x, sy + 0.2, cheek(x, sy + 0.2))) - world(
+                    (x, sy - 0.2, cheek(x, sy - 0.2))
                 )
                 normals.append(dy.cross(dx).normalized())
-            mesh.normals_split_custom_set_from_vertices(normals)
-        if deltas:
-            ob.shape_key_add(name="Basis")
-        for key, offsets in deltas.items():
-            if not any(any(abs(d) > 0.000001 for d in xyz) for xyz in offsets):
-                continue
-            block = ob.shape_key_add(name=key, from_mix=False)
-            block.value = 0
-            block.slider_min = -2
-            block.slider_max = 2
-            for v, base, delta in zip(block.data, verts, offsets):
-                v.co = (base[0] + delta[0], base[1] + delta[1], base[2] + delta[2])
+                pivot_y = 155.8 + 2.8 * arc + 1.3 * u
+                iris_t = clamp((sy - top) / (bottom - top))
+                in_iris = (
+                    sin(pi * iris_t) ** 0.65
+                    * clamp((sx - 226) / 12)
+                    * clamp((262 - sx) / 12)
+                )
+                # Each ordinate maps the complete original painted surface, iris
+                # and background included. On closure the interior compresses
+                # to a subpixel strip between the upper and lower lash lines.
+                for key, delta in morphs.items():
+                    dx_art = dy_art = 0.0
+                    upper_d = lower_d = brow_d = 0.0
+                    if key == "Upper" + side:
+                        upper_d = -7.8 * arc
+                    elif key == "Lower":
+                        lower_d = -5.5 * arc
+                    elif key == "Slant":
+                        upper_d = lower_d = 9.2 * (u - 0.5) * cutoff
+                    elif key == "Close" + side:
+                        upper_d = (pivot_y - top) * 0.988 * cutoff
+                        lower_d = (pivot_y - bottom) * 0.988 * cutoff
+                    elif key == "Brow" + side:
+                        brow_d = -6.8 * brow
+                    elif key == "BrowKnit":
+                        brow_d = -6.2 * (u - 0.18) * brow
+                    elif key == "Arch":
+                        brow_d = -4.8 * sin(pi * u) * brow
+                    elif key == "GazeX":
+                        dx_art = (2.65 if left else -2.65) * in_iris
+                    elif key == "GazeY":
+                        dy_art = 2.55 * in_iris
+                    if upper_d or lower_d or brow_d:
+                        offsets = [
+                            0,
+                            brow_d * 0.55,
+                            brow_d,
+                            brow_d * 0.61,
+                            0.72 * upper_d,
+                            upper_d,
+                            upper_d,
+                            lower_d,
+                            lower_d * 0.91,
+                            lower_d * 0.25,
+                            0,
+                        ]
+                        if key == "Close" + side:
+                            # A full blink keeps the narrow painted lash from
+                            # spreading into a heavy band across the eyelid.
+                            offsets[4] = upper_d + 2.1 * arc
+                            offsets[5] = upper_d + 0.55 * arc
+                        dy_art = interpolate(sy, heights, offsets)
+                    moved_x = x + (dx_art if left else -dx_art) * 176 / 188
+                    moved_y = sy + dy_art
+                    delta.append(
+                        pos(moved_x, moved_y, cheek(moved_x, moved_y) + 0.38)
+                        - vertices[-1]
+                    )
+            if col:
+                stride = len(rows)
+                for row in range(stride - 1):
+                    a = (col - 1) * stride + row
+                    f = (a, a + stride, a + stride + 1, a + 1)
+                    faces.append(f[::-1] if left else f)
+        add_surface(
+            head,
+            "Painted eye " + side,
+            vertices,
+            faces,
+            skin,
+            morphs,
+            uv=uv,
+            normals=normals,
+        )
+
+    # Restore the old eight-pixel rose-coloured mouth and arch at rest.
+    # A thin dark inner surface and painted lip fold unfold when she speaks.
+    keys = ["Gap", "Smile", "Width", "Smirk", "Shift"]
+    vertices, faces, colours = [], [], []
+    morphs = {k: [] for k in keys}
+    for layer in ("opening", "upper", "lower", "tooth", "tongue"):
+        start = len(vertices)
+        for i in range(4):
+            t = i / 3
+            for j in range(29):
+                q = j / 14 - 1
+                arc = max(0.001, 1 - q * q)
+
+                def sample(k, q=q, t=t, arc=arc, layer=layer):
+                    w = 4.0 + (2.7 if k == "Width" else 0) + (0.85 if k == "Gap" else 0)
+                    x = 276 + w * q + (1.8 if k == "Shift" else 0)
+                    y = 194.23 + 0.70 * q * q
+                    if k == "Smile":
+                        y += 1.08 - 4.7 * q * q
+                    if k == "Smirk":
+                        y += 2.9 * q
+                    gap = (0.06 + (8.7 if k == "Gap" else 0)) * arc
+                    top = y - 0.23 * gap
+                    bot = y + 0.77 * gap
+                    if layer == "opening":
+                        h = top + (bot - top) * t
+                    elif layer == "upper":
+                        h = top - (1 - t) * 0.73 * arc
+                    elif layer == "lower":
+                        h = bot + t * 0.63 * arc
+                    elif layer == "tooth":
+                        h = top + (0.035 + t * 0.16) * gap
+                    else:
+                        h = bot - (0.05 + t * 0.19) * gap
+                    depth = 50.82 - 1.18 * q * q
+                    if layer != "opening":
+                        depth += 0.09
+                    return pos(x, h, depth)
+
+                vertex = sample(None)
+                vertices.append(vertex)
+                tint = {
+                    "opening": "754657",
+                    "upper": "a67a7e",
+                    "lower": "c49491",
+                    "tooth": "fbe9df",
+                    "tongue": "d8919d",
+                }[layer]
+                colours.append(rgb(tint))
+                for k in keys:
+                    morphs[k].append(sample(k) - vertex)
+        for i in range(3):
+            for j in range(28):
+                a = start + i * 29 + j
+                faces.append((a + 29, a + 30, a + 1, a))
+    add_surface(head, "Lips", vertices, faces, cloth, morphs, colours=colours)
+
+
+def add_surface(
+    head, name, vertices, faces, mat, morphs, uv=None, normals=None, colours=None
+):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    mesh.materials.append(mat)
+    mesh.update()
+    ob = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(ob)
+    ob.parent = head.node
+    if uv:
+        layer = mesh.uv_layers.new(name="Paint")
+        for loop in mesh.loops:
+            layer.data[loop.index].uv = uv[loop.vertex_index]
+    if colours:
+        layer = mesh.color_attributes.new(
+            name="Pigment", type="BYTE_COLOR", domain="POINT"
+        )
+        for i, c in enumerate(colours):
+            layer.data[i].color = c
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    if normals:
+        mesh.normals_split_custom_set_from_vertices(normals)
+    ob.shape_key_add(name="Basis")
+    for key, deltas in morphs.items():
+        block = ob.shape_key_add(name=key, from_mix=False)
+        block.slider_min = -2
+        block.slider_max = 2
+        block.value = 0
+        for v, base, delta in zip(block.data, vertices, deltas):
+            v.co = base + delta
 
 
 channels = {

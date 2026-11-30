@@ -3,7 +3,7 @@
 import itertools
 import json
 import sys
-from math import cos, exp, pi, sin, sqrt
+from math import asin, cos, exp, pi, sin, sqrt
 from pathlib import Path
 
 import bpy
@@ -91,26 +91,50 @@ class Part:
         self, label, rows, cols, vertex, mat, wrap=True, reverse=False, uv=False
     ):
         # Accumulate all pieces with the same rig pivot and shader in one draw.
-        data = self.meshes.setdefault(mat, [[], [], [], []])
-        verts, faces, colors, texcoords = data
+        data = self.meshes.setdefault(mat, [[], [], [], [], []])
+        verts, faces, colors, texcoords, panel_uvs = data
         offset = len(verts)
         stride = cols if wrap else cols + 1
+        paint_uvs = []
         for i in range(rows + 1):
             for j in range(stride):
                 p, c = vertex(i / rows, j / cols)
                 verts.append(world(p) - self.pivot)
                 colors.append(rgb(c) if isinstance(c, str) else c)
                 if uv:
-                    texcoords.append(((p[0] - 188) / 176, 1 - (p[1] - 38) / 188))
+                    paint_uvs.append(((p[0] - 188) / 176, 1 - (p[1] - 38) / 188))
+        tile = mat.get("fabric_tile_m")
+        if tile:
+            from wardrobe import grain_uvs
+
+            us, vs = grain_uvs(verts, offset, rows, cols, stride, wrap, tile)
         for i in range(rows):
             for j in range(cols):
                 a = offset + i * stride + j
                 b = offset + i * stride + (j + 1) % stride
                 face = (a, b, b + stride, a + stride)
                 faces.append(face[::-1] if reverse else face)
+                if tile:
+                    quad = (
+                        (us[j], vs[i]),
+                        (us[j + 1], vs[i]),
+                        (us[j + 1], vs[i + 1]),
+                        (us[j], vs[i + 1]),
+                    )
+                    texcoords.extend(quad[::-1] if reverse else quad)
+                    if mat.get("panel_print"):
+                        quad = (
+                            (j / cols, 1 - i / rows),
+                            ((j + 1) / cols, 1 - i / rows),
+                            ((j + 1) / cols, 1 - (i + 1) / rows),
+                            (j / cols, 1 - (i + 1) / rows),
+                        )
+                        panel_uvs.extend(quad[::-1] if reverse else quad)
+                elif uv:
+                    texcoords.extend(paint_uvs[index - offset] for index in faces[-1])
 
     def finish(self):
-        for mat, (verts, faces, colors, uvs) in self.meshes.items():
+        for mat, (verts, faces, colors, uvs, panel_uvs) in self.meshes.items():
             mesh = bpy.data.meshes.new(self.node.name + " " + mat.name)
             mesh.from_pydata(verts, [], faces)
             mesh.update()
@@ -118,8 +142,13 @@ class Part:
             if uvs:
                 uv = mesh.uv_layers.new(name="Paint")
                 for loop in mesh.loops:
-                    uv.data[loop.index].uv = uvs[loop.vertex_index]
-            else:
+                    uv.data[loop.index].uv = uvs[loop.index]
+            if panel_uvs:
+                layout = mesh.uv_layers.new(name="Panel print")
+                for index, coord in enumerate(panel_uvs):
+                    layout.data[index].uv = coord
+                mesh.uv_layers[0].active_render = True
+            if not uvs or (mat.get("fabric_tile_m") and not panel_uvs):
                 col = mesh.color_attributes.new(
                     name="Pigment", type="BYTE_COLOR", domain="POINT"
                 )
@@ -216,65 +245,24 @@ def buckle(part, x, y, d, w, h, strap):
         stroke(
             part,
             [(x + delta * w / 2, y - h / 2, d), (x + delta * w / 2, y + h / 2, d)],
-            "252634",
+            "75808b",
             1.8,
+            mat=wardrobe["metal"],
         )
         stroke(
             part,
             [(x - w / 2, y + delta * h / 2, d), (x + w / 2, y + delta * h / 2, d)],
-            "41404c",
+            "aab4bc",
             1.6,
+            mat=wardrobe["metal"],
         )
-    stroke(part, [(x, y - h / 2, d + 1), (x, y + h / 2, d + 1)], strap, 1.7)
-
-
-def hair_lock(part, path, shade, back=False):
-    # Closed lenticular sections follow the centreline. Bands are painted
-    # along the fibres, with a broken specular streak across the middle.
-    base = rgb(shade)
-    shadow = rgb("9d9ab6" if back else "b2b0c4")
-    light = rgb("faf9ff")
-
-    def sample(t, u):
-        x, y, d, w = curve(path, t)
-        left = curve(path, max(0, t - 0.002))
-        right = curve(path, min(1, t + 0.002))
-        dx, dy = right[0] - left[0], right[1] - left[1]
-        norm = max(0.01, (dx * dx + dy * dy) ** 0.5)
-        a = TAU * u
-        w = max(0.12, w)
-        lateral = w * cos(a)
-        p = (x + lateral * dy / norm, y - lateral * dx / norm, d + w * 0.18 * sin(a))
-        along = cos(a)
-        edge = abs(along) ** 9
-        fade = edge * 0.36 + max(0, -sin(a)) * 0.21 + t**3 * 0.14
-        c = mix_color(base, shadow, fade)
-        # Narrow lavender flow lines and a satin band follow the length of a lock.
-        fibre = exp(-(((along - 0.66 - 0.12 * sin(pi * t)) / 0.08) ** 2))
-        c = mix_color(c, shadow, fibre * (0.16 + 0.20 * sin(pi * t)))
-        gloss = exp(-(((t - 0.38 - 0.08 * along) / 0.15) ** 2)) * max(0, sin(a)) * 0.48
-        c = mix_color(c, light, gloss)
-        if not back:
-            underside = (0.5 + 0.5 * along) ** 3 * sin(pi * t) ** 0.8
-            c = mix_color(c, rgb("928ca9"), underside * 0.32)
-            edgeInk = exp(-(((along + 0.97) / 0.055) ** 2)) * sin(pi * t) ** 0.6
-            c = mix_color(c, rgb("8a8499"), edgeInk * 0.65)
-        return p, c
-
-    # Raised, tapered flyaway ridges follow individual foreground locks.
-    if not back and part.node.name == "Head" and max(p[3] for p in path) > 6:
-        for angle, tint, radius in ((0.79, "c2bed3", 0.39), (1.22, "fffaff", 0.32)):
-            ridge = []
-            for i in range(12):
-                t = 0.16 + 0.79 * i / 11
-                u = (angle + 0.14 * sin(t * pi)) / TAU
-                p, _ = sample(t, u)
-                ridge.append(
-                    (p[0], p[1], p[2] + 0.12, max(0.015, sin(pi * i / 11) ** 0.6))
-                )
-            stroke(part, ridge, tint, radius, mat=hair, steps=24, sides=5)
-
-    part.surface("hair", 32, 26, sample, hair, reverse=True)
+    stroke(
+        part,
+        [(x, y - h / 2, d + 1), (x, y + h / 2, d + 1)],
+        strap,
+        1.7,
+        mat=wardrobe["enamel"],
+    )
 
 
 def head_and_hair(head, source):
@@ -297,183 +285,18 @@ def head_and_hair(head, source):
         sockets = -0.9 * exp(-(((abs(x - 276) - 29) / 13) ** 2) - ((y - 154) / 7) ** 2)
         return x, y, d + front**3 * (nose + bridge + sockets)
 
-    loft(head, facial, "ffffff", sides=104, steps=76, sculpt=shape, mat=paint)
+    loft(head, facial, "ffffff", sides=68, steps=40, sculpt=shape, mat=paint)
     for sign in (-1, 1):
         oval(head, 276 + sign * 66, 158, -0.5, 10, 16, 8, "f1ccbf")
         oval(head, 276 + sign * 69, 158, 6, 4.8, 9, 3, "e6b6b2")
-    # Dedicated corneal, iris and eyelid surfaces have independent controls.
+    # Conforming facial regions animate the original hand-painted features.
     from facial_rig import make_face
 
-    make_face(head, source, facial, shape, world, curve, rgb, pigment, paint, cloth)
+    make_face(head, facial, shape, world, curve, rgb, paint, cloth)
 
-    # Fitted scalp drops from a short hairline in front to the nape behind.
-    def cap(t, u):
-        a = TAU * u
-        end = 1.58 + 0.65 * (1 - cos(a))
-        v = max(0.002, t * end)
-        return (
-            276 + 88 * sin(v) * sin(a),
-            123 - 89 * cos(v),
-            -8 + 68 * sin(v) * cos(a),
-        ), mix_color(rgb("f1f0f6"), rgb("a5a3b8"), t * t * 0.75)
+    from hair import make_hair
 
-    head.surface("scalp", 36, 84, cap, hair, reverse=True)
-    # Back bob tapers into separate inward-turned and flipped ends.
-    for i in range(19):
-        a = 1.20 + i * (TAU - 2.40) / 18
-        s, c = sin(a), cos(a)
-        tip = 216 + 13 * cos(a * 3) + 5 * sin(i * 2.32)
-        hair_lock(
-            head,
-            [
-                (276 + 30 * s, 41, -9 + 18 * c, 5),
-                (276 + 72 * s, 76, -11 + 53 * c, 15),
-                (276 + 88 * s, 131, -12 + 65 * c, 16),
-                (276 + 85 * s, 185, -14 + 62 * c, 14),
-                (276 + 74 * s + 6 * sin(i), tip, -12 + 46 * c, 0.25),
-            ],
-            "dddde9",
-            True,
-        )
-    for s in (-1, 1):
-
-        def strand(points, shade, s=s):
-            hair_lock(head, [(276 + s * x, y, d, w) for x, y, d, w in points], shade)
-
-        strand(
-            [
-                (15, 43, 0, 4),
-                (66, 74, 3, 17),
-                (91, 127, 4, 17),
-                (97, 170, 7, 9),
-                (120, 181, 11, 0.3),
-            ],
-            "e0dfeb",
-        )
-        strand(
-            [
-                (15, 40, 3, 6),
-                (63, 77, 20, 18),
-                (80, 150, 27, 18),
-                (71, 193, 29, 16),
-                (45, 224, 31, 0.3),
-            ],
-            "efedf4",
-        )
-        strand(
-            [
-                (23, 43, 12, 4),
-                (58, 81, 35, 15),
-                (66, 137, 44, 13),
-                (62, 179, 42, 13),
-                (55, 210, 40, 10),
-                (36, 220 if s < 0 else 255, 37, 0.18),
-            ],
-            "eeecf4",
-        )
-        strand(
-            [
-                (20, 44, 17, 2),
-                (50, 80, 42, 11),
-                (61, 125, 48, 12),
-                (56, 158, 49, 11),
-                (48, 178, 49, 5),
-                (39, 189, 46, 0.1),
-            ],
-            "e7e5ee",
-        )
-        strand(
-            [
-                (18, 45, 21, 2),
-                (44, 77, 45, 8),
-                (53, 116, 52, 8),
-                (48, 152, 55, 6),
-                (43, 169, 52, 4),
-                (35, 180, 48, 0.15),
-            ],
-            "f3f2f6",
-        )
-        # The fringe opens at the temples, just above the outside lashes.
-        strand(
-            [
-                (8, 46, 26, 2),
-                (26, 64, 46, 10),
-                (38, 95, 56, 10),
-                (44, 126, 57, 6),
-                (47, 151, 53, 0.13),
-            ],
-            "f0edf4",
-        )
-        strand(
-            [
-                (6, 48, 30, 2),
-                (19, 65, 52, 8),
-                (27, 93, 61, 8),
-                (31, 125, 60, 6),
-                (29, 143, 61, 0.12),
-            ],
-            "f8f6fa",
-        )
-    hair_lock(
-        head,
-        [
-            (271, 48, 34, 2),
-            (260, 69, 53, 9),
-            (252, 99, 64, 10),
-            (249, 127, 65, 5),
-            (246, 146, 60, 0.15),
-        ],
-        "f4f2f7",
-    )
-    hair_lock(
-        head,
-        [
-            (273, 46, 27, 3),
-            (269, 63, 53, 11),
-            (263, 92, 65, 12),
-            (265, 123, 67, 10),
-            (275, 146, 68, 5.6),
-            (290, 161, 61, 0.16),
-        ],
-        "f9f6fa",
-    )
-    hair_lock(
-        head,
-        [
-            (276, 47, 25, 3),
-            (286, 67, 53, 9),
-            (291, 100, 64, 10),
-            (292, 128, 65, 7),
-            (288, 147, 64, 0.13),
-        ],
-        "efedf3",
-    )
-    # Two narrow roots cross, defining the parted crown against the scalp.
-    for s in (-1, 1):
-        hair_lock(
-            head,
-            [
-                (276 + s * 3, 51, 37, 0.5),
-                (276 + s * 12, 33, 30, 3.2),
-                (276 + s * 23, 39, 26, 4),
-                (276 + s * 36, 59, 31, 0.3),
-            ],
-            "e2dfeb",
-        )
-    # Asymmetric high loop forelock distinct from the two radio aerials.
-    hair_lock(
-        head,
-        [
-            (266, 50, 33, 3.1),
-            (280, 24, 28, 3.4),
-            (298, 5, 26, 2.4),
-            (305, 34, 48, 2.6),
-            (298, 82, 72, 2.9),
-            (279, 115, 77, 2.5),
-            (259, 135, 72, 0.2),
-        ],
-        "f6f6fd",
-    )
+    make_hair(head, source, curve, world)
     for x, v in [(229, 45), (325, 45)]:
         oval(head, x, v, -2, 8, 5.2, 7, "4848aa")
     stroke(
@@ -537,17 +360,6 @@ def head_and_hair(head, source):
         "77a95e",
         0.63,
     )
-    for sign in (-1, 1):
-        for k in range(3):
-            strand_path = [
-                (276 + sign * (36 + 4 * k), 54 + 2 * k, 32, 0.22),
-                (276 + sign * (70 + 4 * k), 92 + 4 * k, 23, 1.15),
-                (276 + sign * (83 + 3 * k), 158 + 2 * k, 25, 1.8),
-                (276 + sign * (69 + 4 * k), 201 + 5 * k, 34, 1.0),
-                (276 + sign * (47 + 2 * k), 225 + 5 * k, 37, 0.05),
-            ]
-            hair_lock(head, strand_path, "ebe9f2")
-
     # Fine black radio wires give the silver bob its long side silhouette.
     for s in (-1, 1):
         stroke(
@@ -616,6 +428,17 @@ def leg(part, s):
         oval(part, 336, 763, 23, 2.3, 3.6, 1.8, "fff0d9")
 
 
+def parameter_at_height(rows, height):
+    lo, hi = 0.0, 1.0
+    for _ in range(13):
+        mid = (lo + hi) * 0.5
+        if curve(rows, mid)[0] < height:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) * 0.5
+
+
 def sleeves(arm, s):
     # Puffed double bell sleeves with constricting webbing, an open bell and dangling tabs.
     def rows(spec):
@@ -668,7 +491,7 @@ def sleeves(arm, s):
         )
         return mix_color(rgb("f4f2eb"), rgb("9c9caa"), min(0.72, max(0, shadow) * 1.7))
 
-    loft(arm, sleeve, fabric, 52, 72, sculpt=folds)
+    loft(arm, sleeve, fabric, 64, 84, sculpt=folds, mat=wardrobe["shell"])
     # Return the rolled hem inwards to give the hollow cuff actual thickness.
     loft(
         arm,
@@ -682,56 +505,84 @@ def sleeves(arm, s):
                 (710, 167, 7, 0.4, 0.4),
             ]
         ),
-        "514c57",
-        30,
-        8,
+        "625c70",
+        60,
+        14,
+        mat=wardrobe["lining"],
         sculpt=lambda x, y, d, t, a: (x, y + 11 * s * sin(a), d),
     )
-    for y, x, rx, rd in [(521, 141, 35, 34), (661, 166, 53, 40)]:
-        band = rows(
-            [
-                (y - 12, x - 2, 6, rx - 1, rd - 1),
-                (y - 10, x - 2, 6, rx, rd),
-                (y + 9, x + 1, 6, rx + 1, rd + 1),
-                (y + 12, x + 1, 6, rx, rd),
+
+    def sleeve_point(height, a, gap):
+        # All retaining bands use the same folded outer surface as the sleeve.
+        # In particular, the green tape follows the bulge beside each buckle.
+        t = parameter_at_height(sleeve, height)
+        y, x, d, rx, rd = curve(sleeve, t)
+        x, y, d = folds(x + rx * sin(a), y, d + rd * cos(a), t, a)
+        return x + gap * sin(a), y, d + gap * cos(a)
+
+    for height, width, green in ((350, 10, False), (521, 19, True), (661, 21, True)):
+
+        def fitted_band(t, u, height=height, width=width, green=green):
+            a = TAU * u
+            p = sleeve_point(height + (t - 0.5) * width, a, 1.55 + 0.6 * sin(pi * t))
+            if not green:
+                return p, "424248" if 0.12 < t < 0.88 else "2c2d33"
+            return p, "74a67b" if 0.09 < t < 0.91 else "44584b"
+
+        arm.surface(
+            "Fitted sleeve band", 9, 96, fitted_band, wardrobe["webbing"], reverse=True
+        )
+        if not green:
+            continue
+        for edge in (-0.49, 0.49):
+            seam = [
+                sleeve_point(height + edge * width, TAU * i / 80, 1.68)
+                for i in range(81)
             ]
+            stroke(arm, seam, "535e53", 0.47, mat=wardrobe["thread"], steps=90, sides=5)
+        bx, by, bd = sleeve_point(height, 0, 3.3)
+        buckle(arm, bx, by, bd, 17, width + 1, "83b485")
+
+        def folded_tab(t, u, height=height, width=width):
+            a = s * (0.84 + 0.77 * u)
+            return sleeve_point(
+                height + (t - 0.5) * width * 0.74, a, 2.5 + 1.15 * sin(pi * u)
+            ), "83ae82"
+
+        arm.surface(
+            "Folded webbing end",
+            5,
+            17,
+            folded_tab,
+            wardrobe["webbing"],
+            wrap=False,
+            reverse=s == 1,
         )
-        loft(
-            arm,
-            band,
-            lambda t, a, p: (
-                "282c32"
-                if t < 0.15 or t > 0.85 or abs(sin(a * 4 + 0.6)) < 0.17
-                else "6aa46f"
-            ),
-            40,
-            16,
-            sculpt=lambda x, y, d, t, a: (x, y + 9 * s * sin(a), d),
-        )
-        buckle(arm, 276 + s * x, y, rd + 8, 17, 18, "83b485")
-        badge(
-            arm,
-            [
-                (276 + s * (x + rx - 3), y - 8),
-                (276 + s * (x + rx + 15), y - 11),
-                (276 + s * (x + rx + 16), y + 4),
-                (276 + s * (x + rx + 2), y + 8),
-            ],
-            8,
-            "76ae78",
-            3,
-        )
-    for i, (off, length) in enumerate([(-42, 40), (1, 55), (40, 32)]):
+    # Webbing returns inside the cuff. Each loop has two joined ends, as on
+    # the reference sleeves; the inside is visible from the side and below.
+    from wardrobe import ribbon
+
+    for off, length in ((-42, 32), (1, 42), (40, 27)):
         x = 276 + s * (171 + off)
         d = 8 + 39 * sqrt(1 - (off / 66) ** 2)
         path = [
-            (x, 742, d, 1),
-            (x + 2 * s, 762, d + 3, 1),
-            (x - 2 * s, 762 + length, d + 1, 0.7),
-            (x - 7 * s, 769 + length, d - 6, 0.55),
-            (x - 12 * s, 765 + length, d - 13, 0.25),
+            (x, 738, d + 1),
+            (x, 762, d + 3),
+            (x - 2 * s, 762 + length, d),
+            (x - 3 * s, 765 + length, d - 8),
+            (x - 4 * s, 761 + length, d - 16),
+            (x - 3 * s, 754, d - 21),
         ]
-        hair_lock(arm, [(a, b, c, r * 4.7) for a, b, c, r in path], "34303b", True)
+        ribbon(arm, path, 9.0, 1.8, "373840", wardrobe["webbing"], curve)
+        stroke(
+            arm,
+            [(x - 3.8, 744, d + 2), (x + 3.8, 744, d + 2)],
+            "92938e",
+            0.5,
+            mat=wardrobe["thread"],
+            steps=2,
+            sides=5,
+        )
 
 
 def outfit(body):
@@ -793,9 +644,16 @@ def outfit(body):
             0.1 + 0.29 * t * sin(12 * a - t * 2) ** 6 + 0.13 * (1 - cos(a)) * 0.5,
         )
 
-    body.surface("Single shoulder undershirt", 15, 128, shirting, cloth, reverse=True)
+    body.surface(
+        "Single shoulder undershirt",
+        15,
+        128,
+        shirting,
+        wardrobe["cotton"],
+        reverse=True,
+    )
     hem = [shirt(0, -pi + 2 * pi * i / 100) for i in range(101)]
-    stroke(body, hem, "b2a9b2", 0.82, steps=120, sides=7)
+    stroke(body, hem, "c9c1c5", 0.82, mat=wardrobe["thread"], steps=120, sides=7)
 
     # Choker, translucent-looking enamel winged receiver.
     loft(
@@ -868,6 +726,7 @@ def outfit(body):
             depth,
             color,
             0.85,
+            mat=wardrobe["enamel"],
         )
     screen = [
         (-6.2, -4.4),
@@ -881,7 +740,14 @@ def outfit(body):
         (-4.8, 5),
         (-6.4, 3.4),
     ]
-    badge(body, [(276 + x, 235 + y) for x, y in screen], 30.2, "71bdde", 0.85)
+    badge(
+        body,
+        [(276 + x, 235 + y) for x, y in screen],
+        30.2,
+        "71bdde",
+        0.85,
+        mat=wardrobe["enamel"],
+    )
     for x in (273, 279):
         oval(body, x, 235.1, 31.4, 0.8, 0.85, 0.4, "406598")
     stroke(
@@ -902,15 +768,31 @@ def outfit(body):
         (560, 276, -4, 74, 34),
         (578, 276, -4, 71, 33),
     ]
-    loft(
-        body,
-        inner,
-        lambda t, a, p: (
-            "bad38a"
-            if (abs(p[0] - 280) < 26 and 452 + 6 * cos(a * 5) < p[1] < 518)
-            else "f0efe9"
-        ),
-    )
+
+    def split_hem(x, y, d, t, a):
+        gap = max(0, 1 - abs(sin(a)) / 0.55) * max(0, cos(a)) ** 2
+        return x, y - 17 * gap**1.14 * t**8, d + 0.85 * gap * t**5
+
+    loft(body, inner, "ffffff", 80, 55, sculpt=split_hem, mat=wardrobe["tunic"])
+    for t in (0.989, 0.999):
+        edge = []
+        yy, xx, dd, rx, rd = curve(inner, t)
+        for i in range(89):
+            a = TAU * i / 88
+            edge.append(
+                split_hem(
+                    xx + (rx + 0.28) * sin(a), yy, dd + (rd + 0.28) * cos(a), t, a
+                )
+            )
+        stroke(
+            body,
+            edge,
+            "c9c6cb" if t < 0.99 else "ebe9e2",
+            0.53,
+            mat=wardrobe["thread"],
+            steps=96,
+            sides=5,
+        )
     for s in (-1, 1):
         x = 276 + s * 37
         loft(
@@ -925,6 +807,7 @@ def outfit(body):
             "f9f3ef",
             36,
             18,
+            mat=wardrobe["cotton"],
             sculpt=lambda x, y, d, t, a: (
                 x + 2 * sin(9 * a) * t,
                 y + 3 * cos(9 * a) * t,
@@ -953,60 +836,205 @@ def outfit(body):
             d + cos(a) * fold,
         )
 
-    def coat_color(t, a, p):
-        if t > 0.981:
-            return "bbce4f"
-        if t > 0.76 + 0.055 * cos(a * 10 + 0.4):
-            return "32333a"
-        return mix_color(
-            rgb("fcfaf2"),
-            rgb("a8a7b0"),
-            0.12 + 0.09 * cos(a * 12 + t * 4) + 0.30 * max(0, -cos(a)),
+    from wardrobe import ribbon
+
+    def shell(t, a, offset=0):
+        y, x, d, rx, rd = curve(rows, t)
+        return coat_pos(x + (rx + offset) * sin(a), y, d + (rd + offset) * cos(a), t, a)
+
+    loft(
+        body,
+        rows,
+        "ffffff",
+        120,
+        84,
+        opening=0.32,
+        sculpt=coat_pos,
+        mat=wardrobe["printed"],
+    )
+
+    # Separate underfacing, where the parted fronts and lower hem expose the
+    # reverse of the fabric. Keep the original silhouette on the outer edge.
+    def inside(t, u):
+        a = 0.32 + (TAU - 0.64) * u
+        return shell(t, a, -2.2), mix_color(
+            rgb("4c4958"), rgb("8a8291"), 0.22 + 0.2 * sin(a * 2 + 0.4) ** 2
         )
 
-    loft(body, rows, coat_color, 104, 74, opening=0.32, sculpt=coat_pos)
-    for s in (-1, 1):
+    body.surface("Coat lining", 36, 85, inside, wardrobe["lining"], wrap=False)
+
+    def hem_turn(t, u):
+        a = 0.32 + (TAU - 0.64) * u
+        x, y, d = shell(1, a, -2.2 * t)
+        return (x, y + 0.65 * sin(pi * t), d), "a6b653"
+
+    body.surface("Hem return", 4, 100, hem_turn, wardrobe["lining"], wrap=False)
+
+    # Curved tailoring seams run from the shoulder blade toward the back hem.
+    for side in (-1, 1):
+        seam = [
+            shell(i / 44, pi + side * (0.83 + 0.28 * sin(pi * i / 44)), 0.48)
+            for i in range(45)
+        ]
+        stroke(body, seam, "c7c6cc", 0.72, mat=wardrobe["thread"], steps=52, sides=6)
+    for side in (-1, 1):
         points = []
-        for i in range(25):
-            t = i / 24
-            y, x, d, rx, rd = curve(rows, t)
-            a = 0.32 if s == 1 else TAU - 0.32
-            points.append(coat_pos(x + rx * sin(a), y, d + rd * cos(a) + 1.4, t, a))
-        stroke(body, points, "39343c", 1.7, steps=64)
-        for j in range(len(points) - 1):
-            x, y, d = points[j]
+        for i in range(41):
+            a = pi + side * (1.45 * i / 40)
+            t = 0.18 - 0.084 * (i / 40) ** 1.2
+            points.append(shell(t, a, 0.62))
+        stroke(body, points, "b8b9c0", 0.85, mat=wardrobe["thread"], steps=55, sides=6)
+
+    for s in (-1, 1):
+        a = 0.32 if s == 1 else TAU - 0.32
+        tape = [shell(i / 40, a, 0.95) for i in range(41)]
+        ribbon(body, tape, 5.7, 1.4, "585560", wardrobe["webbing"], curve, steps=75)
+        for k in range(1, 75):
+            t = k / 76
+            x, y, d = shell(t, a, 2.15)
             stroke(
                 body,
-                [(x, y, d + 1), (x + s * 2.6, y + 1.6, d + 1)],
-                "bfc0b7",
-                0.72,
+                [(x - s * 1.4, y - 0.35, d), (x + s * 1.45, y + 0.48, d + 0.5)],
+                "a7a9af",
+                0.68,
+                mat=wardrobe["metal"],
                 steps=1,
+                sides=5,
             )
-        # Shoulder harness hanging down over each coat front.
+        facing = [shell(i / 38, a + s * 0.064, 0.62) for i in range(39)]
+        stroke(body, facing, "d8d2c8", 0.51, mat=wardrobe["thread"], steps=58, sides=5)
+
+        # The webbing is a ribbon sewn flat, with a woven face, selvedges
+        # and a folded end where it passes through the gunmetal buckle.
         strap = [
             (276 + s * x, y, d)
-            for x, y, d in [(53, 314, 45), (54, 367, 42), (60, 417, 39), (68, 480, 36)]
+            for x, y, d in [
+                (53, 314, 45),
+                (54, 367, 44),
+                (60, 417, 41),
+                (68, 479, 39),
+                (70, 492, 39),
+            ]
         ]
-        for delta in [-2, 0, 2]:
-            stroke(body, [(x + delta, y, d) for x, y, d in strap], "333136", 2.6)
-        buckle(body, 276 + s * 70, 483, 39, 15, 17, "626069")
-        badge(
-            body,
-            [
-                (276 + s * 64, 498),
-                (276 + s * 98, 515),
-                (276 + s * 100, 509),
-                (276 + s * 69, 490),
-            ],
-            42,
-            "c0d455",
-            1.7,
+        ribbon(body, strap, 8.8, 1.7, "37373f", wardrobe["webbing"], curve, steps=42)
+        for delta in (-3.5, 3.5):
+            stroke(
+                body,
+                [(x + delta, y, d + 1) for x, y, d in strap],
+                "64636b",
+                0.42,
+                mat=wardrobe["thread"],
+                steps=28,
+                sides=5,
+            )
+        buckle(body, 276 + s * 70, 483, 41.7, 15, 17, "758289")
+        # Bound pocket welt follows the flared panel rather than floating in
+        # front of it. The right pocket carries the little green receiver.
+        a0 = 0.95 if s == 1 else TAU - 0.95
+        centre = Vector(shell(0.66, a0, 1.5))
+        along = (
+            Vector(shell(0.66, a0 + 0.015, 1.5)) - Vector(shell(0.66, a0 - 0.015, 1.5))
+        ).normalized()
+        if along.x < 0:
+            along.negate()
+        down = (
+            Vector(shell(0.667, a0, 1.5)) - Vector(shell(0.653, a0, 1.5))
+        ).normalized()
+        outside = along.cross(down).normalized()
+        if outside.z < 0:
+            outside.negate()
+
+        def place(x, y, z, centre=centre, along=along, down=down, outside=outside):
+            return centre + along * x + down * y + outside * z
+
+        if s == 1:
+
+            def housing(t, u):
+                shape = [
+                    (-8, -21),
+                    (-6, -23),
+                    (7, -23),
+                    (9, -21),
+                    (9, 7),
+                    (7, 9),
+                    (-6, 9),
+                    (-8, 7),
+                ]
+                x, y = shape[round(8 * u) % 8]
+                k = min(1, t * 4, (1 - t) * 4)
+                return place(
+                    x * k,
+                    min(-6 + (y + 6) * k, 0.46 * x * k + 1.2),
+                    1 + 5 * min(1, max(0, (t - 0.25) * 2)),
+                ), "48494c"
+
+            body.surface("Pocket radio housing", 4, 8, housing, wardrobe["lining"])
+
+            def display(t, u):
+                return place(lerp(-5.3, 5.3, u), lerp(-18, -10, t), 6.26), "7eac81"
+
+            body.surface(
+                "Pocket radio screen", 1, 1, display, wardrobe["enamel"], wrap=False
+            )
+            for row in range(3):
+                stroke(
+                    body,
+                    [
+                        place(-4.6, -7 + row * 1.8, 6.45),
+                        place(3.8, -7 + row * 1.8, 6.45),
+                    ],
+                    "24272c",
+                    0.40,
+                    mat=wardrobe["lining"],
+                    steps=1,
+                    sides=5,
+                )
+            stroke(
+                body,
+                [place(4, -21, 2), place(4.2, -34, 2), place(3.9, -42, 2)],
+                "3f4046",
+                1.45,
+                mat=wardrobe["lining"],
+                steps=8,
+                sides=8,
+            )
+
+        def welt(t, u, s=s):
+            x = s * lerp(-20, 20, u)
+            return place(x, lerp(-9.2, 9.2, u) + t * 4.7, 7.0), "c2d55c"
+
+        body.surface(
+            "Pocket binding",
+            3,
+            22,
+            welt,
+            wardrobe["webbing"],
+            wrap=False,
+            reverse=s == 1,
         )
-        # Coat hem's lime jelly-cat insignia on both panels.
-        px = 276 + s * 88
-        oval(body, px, 610, 47, 11, 9, 2, "c0d653")
-        for dx in (-12, -5, 4, 12):
-            oval(body, px + dx, 615, 48, 4, 3, 1.7, "c0d653")
+
+        def pocket_turn(t, u, s=s):
+            # The seam allowance folds back under the radio, covering its
+            # lower case and joining the bound opening to the jacket.
+            return place(
+                s * lerp(-20, 20, u), lerp(-9.2, 9.2, u) + 4.65 + 2.7 * t, 7 - 5.5 * t
+            ), "d4d0c5"
+
+        body.surface(
+            "Pocket turned facing",
+            4,
+            22,
+            pocket_turn,
+            wardrobe["shell"],
+            wrap=False,
+            reverse=s == 1,
+        )
+        for inset, tint in [(-0.65, "393940"), (5.3, "6e7950")]:
+            cord = [
+                place(s * lerp(-20, 20, k / 15), lerp(-9.2, 9.2, k / 15) + inset, 7.15)
+                for k in range(16)
+            ]
+            stroke(body, cord, tint, 0.65, mat=wardrobe["thread"], steps=19, sides=5)
     # Broad padded collar and its green inset. Quilting follows the surface.
     collar = [
         (283, 276, 0, 98, 40),
@@ -1015,56 +1043,82 @@ def outfit(body):
         (321, 276, 1, 105, 44),
     ]
 
-    def quilting(t, a, p):
-        u = a / TAU * 18
-        seam = min(abs((u + t) % 1 - 0.5), abs((u - t) % 1 - 0.5))
-        if 0.22 < t < 0.32:
-            return "7e9e78"
-        return mix_color(rgb("282831"), rgb("515057"), min(1, seam * 4.2))
+    def quilt_profile(t, a):
+        # Corrugation crosses the actual padding. Creases and upper piping
+        # remain legible under grazing light when the model is turned.
+        u = a / TAU * 16
+        dist = min(
+            abs((u + t * 0.94 + 0.5) % 1 - 0.5), abs((u - t * 0.94 + 0.5) % 1 - 0.5)
+        )
+        return min(1.0, dist * 5.5)
 
-    loft(body, collar, quilting, 100, 19)
-    # Parallel stitch lines cross on the padded collar at forty-five degrees.
+    def padded(x, y, d, t, a):
+        height = 1.95 * quilt_profile(t, a) ** 0.75 * sin(pi * t) ** 0.65
+        return x + sin(a) * height, y, d + cos(a) * height
+
+    def quilting(t, a, p):
+        softness = quilt_profile(t, a)
+        return mix_color(rgb("292a33"), rgb("47474e"), 0.19 + 0.77 * softness)
+
+    loft(body, collar, quilting, 176, 27, sculpt=padded, mat=wardrobe["quilt"])
+
+    def collar_edge(t, a, spacing=0.36):
+        yy, xx, dd, rx, rd = curve(collar, t)
+        return padded(
+            xx + (rx + spacing) * sin(a), yy, dd + (rd + spacing) * cos(a), t, a
+        )
+
+    # Inset green tape is a continuous strip with its own sheen and bound edges.
+    def green_inset(t, u):
+        return collar_edge(0.194 + t * 0.12, TAU * u, 0.78), "86a784"
+
+    body.surface(
+        "Lichen inset piping", 4, 144, green_inset, wardrobe["webbing"], reverse=True
+    )
+    for t in (0.026, 0.985):
+        edge = [collar_edge(t, TAU * i / 105) for i in range(106)]
+        stroke(body, edge, "30313a", 0.96, mat=wardrobe["lining"], steps=108, sides=6)
     for k in range(16):
         for direction in (-1, 1):
-            points = []
-            for i in range(9):
-                t = i / 8
-                yy, xx, dd, rx, rd = curve(collar, t)
-                a = TAU * (k + direction * 0.56 * t) / 16
-                points.append(
-                    (xx + (rx + 0.42) * sin(a), yy, dd + (rd + 0.50) * cos(a))
+            # Upper and lower stitch segments stop at the inset tape.
+            for t0, t1 in ((0.06, 0.17), (0.34, 0.94)):
+                path = []
+                for i in range(8):
+                    t = lerp(t0, t1, i / 7)
+                    a = TAU * (k + direction * 0.94 * t) / 16
+                    path.append(collar_edge(t, a, 0.45))
+                stroke(
+                    body, path, "585760", 0.38, mat=wardrobe["thread"], steps=9, sides=4
                 )
-            stroke(body, points, "494951", 0.52, steps=9, sides=4)
-    harness = [
-        (344, 276, 2, 105, 48),
-        (347, 276, 2, 107, 50),
-        (356, 276, 2, 108, 51),
-        (360, 276, 2, 105, 48),
-    ]
-    loft(
-        body,
-        harness,
-        lambda t, a, p: "2c2c32" if t < 0.2 or t > 0.8 else "49494c",
-        48,
-        9,
-        sculpt=lambda x, y, d, t, a: (x, y + 2.2 * cos(3 * a) + 1.8 * cos(5 * a), d),
+
+    def coat_at_height(height, a, gap):
+        return shell(parameter_at_height(rows, height), a, gap)
+
+    # A fitted torso strap runs under the arms; the sleeves carry their own
+    # retaining bands so the hardware remains attached when the arms lift.
+    def chest_band(t, u):
+        a = TAU * u
+        y = 345 + 14 * t + 1.25 * cos(3 * a)
+        return coat_at_height(
+            y, a, 1.75 + sin(pi * t)
+        ), "48474c" if 0.14 < t < 0.86 else "2c2d33"
+
+    body.surface(
+        "Fitted chest harness", 9, 96, chest_band, wardrobe["webbing"], reverse=True
     )
-    # Side retention tape continues around each upper arm.
-    for s in (-1, 1):
-        shoulderStrap = [
-            (276 + s * 72, 351, 37),
-            (276 + s * 99, 349, 32),
-            (276 + s * 119, 352, 21),
-            (276 + s * 135, 362, 3),
-        ]
-        for k in range(-2, 3):
-            stroke(
-                body, [(x, y + k * 2, d) for x, y, d in shoulderStrap], "45444b", 1.5
-            )
-    for x in (241, 251, 300, 311):
-        buckle(body, x, 354, 50, 5, 9, "58575c")
-    buckle(body, 270, 353, 55, 14, 16, "80ae88")
-    buckle(body, 289, 353, 55, 16, 16, "80ae88")
+    for x in (241, 251, 270, 289, 300, 311):
+        a = asin((x - 276) / 94)
+        _, cy, cd = coat_at_height(352.7 + 1.25 * cos(3 * a), a, 4.9)
+        central = x in (270, 289)
+        buckle(
+            body,
+            x,
+            cy,
+            cd,
+            15 if central else 5,
+            15 if central else 10,
+            "80ae88" if central else "62636b",
+        )
     # The blue safety pin fastens the wrapped left shoulder panel.
     pin = [
         (238.3, 272.5),
@@ -1077,15 +1131,16 @@ def outfit(body):
         (244.7, 278.5),
         (238.7, 274.6),
     ]
-    badge(body, pin, 28.95, "758aa3", 1.0)
+    badge(body, pin, 28.95, "8899a6", 1.0, mat=wardrobe["metal"])
     badge(
         body,
         [(249 + (x - 249) * 0.92, 266 + (y - 266) * 0.95) for x, y in pin],
         30.3,
         "bddfed",
         1.0,
+        mat=wardrobe["enamel"],
     )
-    oval(body, 253.4, 260.2, 31.9, 3.2, 3.25, 1.15, "8e9ca9")
+    oval(body, 253.4, 260.2, 31.9, 3.2, 3.25, 1.15, "b8c1c9", mat=wardrobe["metal"])
     oval(body, 253.4, 259.9, 33.1, 2.6, 2.65, 0.85, "323742")
     oval(body, 252.8, 259.15, 33.85, 0.58, 0.52, 0.2, "f6fcf6")
     for offset in (0, 4.1):
@@ -1098,23 +1153,38 @@ def outfit(body):
                 (239 + offset, 275.3 + offset * 0.53, 31.5),
                 (240.8 + offset, 273 + offset * 0.53, 31.5),
             ],
-            "7b91a7",
+            "b1bdc7",
             0.5,
+            mat=wardrobe["metal"],
             sides=6,
         )
-    # Rear yoke, webbing, and trailing cable with two-prong plug.
+    # Rear suspender tabs are sewn into the yoke and bartacked at their ends.
     for s in (-1, 1):
-        stroke(
-            body,
-            [
-                (276 + s * 56, 317, -37),
-                (276 + s * 47, 353, -46),
-                (276 + s * 30, 380, -41),
-                (276 + s * 18, 410, -39),
-            ],
-            "4b4a52",
-            3,
+
+        def back_strap(t, u, s=s):
+            a = pi + s * (0.74 - 0.54 * t) + 0.07 * (u - 0.5)
+            return coat_at_height(319 + 89 * t, a, 1.12), "494951"
+
+        body.surface(
+            "Rear stitched webbing",
+            36,
+            5,
+            back_strap,
+            wardrobe["webbing"],
+            wrap=False,
+            reverse=True,
         )
+        for t in (0.94, 0.975):
+            path = [back_strap(t, i / 5)[0] for i in range(6)]
+            stroke(
+                body,
+                [(x, y, z - 0.36) for x, y, z in path],
+                "8b8790",
+                0.42,
+                mat=wardrobe["thread"],
+                steps=7,
+                sides=5,
+            )
         stroke(
             body,
             [
@@ -1169,8 +1239,9 @@ def familiars(body):
             lambda t, a, p, main=main, rim=rim: mix_color(
                 rgb(main), rgb(rim), t * 0.69 + 0.08 * cos(a)
             ),
-            32,
-            20,
+            40,
+            24,
+            mat=wardrobe["jelly"],
         )
         for e in (-1, 1):
             badge(
@@ -1195,7 +1266,7 @@ def familiars(body):
                 )
                 return (x + dx, y + dy, depth), col
 
-            body.surface("Pupil-free oval", 7, 22, lens, cloth)
+            body.surface("Pupil-free oval", 7, 22, lens, wardrobe["jelly"])
         for k in range(10):
             a = TAU * k / 10
             oval(body, x + 20 * sin(a), y + 18 + cos(2 * a), 15 * cos(a), 5, 5, 5, rim)
@@ -1220,22 +1291,25 @@ def familiars(body):
 
 
 def build(source, output, config):
-    global cloth, hair, paint
+    global cloth, paint, wardrobe
     if not bpy.app.background:
         raise RuntimeError(
             "Use a dedicated background Blender process to build the station chief."
         )
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.scene.name = "Longnight - Chu2u"
-    cloth = pigment("Textile and enamel", 0.73)
-    hair = pigment("Silver satin", 0.68)
-    satin = hair.node_tree.nodes.get("Principled BSDF")
-    satin.inputs["Emission Color"].default_value = rgb("d1cbe3")
-    satin.inputs["Emission Strength"].default_value = 0.09
+    if str(source) not in sys.path:
+        sys.path.insert(0, str(source))
+    from wardrobe import costume_materials
+
+    wardrobe = costume_materials(source, pigment)
+    cloth = pigment("Skin and painted details", 0.73)
     paint = pigment("Hand-painted complexion", 0.86, texture=source / "face.png")
+    paint.node_tree.nodes.get("Principled BSDF").inputs[
+        "Emission Strength"
+    ].default_value = 0.64
     body = Part("Chief", (276, 1024, 0))
     head = Part("Head", (276, 227, 0), body)
-    sys.path.insert(0, str(source))
     arms = [
         Part("Arm_" + side, (276 + sign * 85, 293, -7), body)
         for sign, side in [(-1, "L"), (1, "R")]

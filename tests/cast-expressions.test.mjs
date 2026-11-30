@@ -77,3 +77,23 @@ test('the chief opens in a resting pose and each still expression drives a disti
   }
   assert.equal(snapshots.size, poses.length);
 });
+
+test('the exported coat positions its print independently of the woven grain', () => {
+  const { materials, meshes, textures, images } = readCast('chief');
+  const jacket = materials.findIndex(material => material.name === 'Screen-printed coat twill');
+  const material = materials[jacket];
+  const print = material.pbrMetallicRoughness.baseColorTexture;
+  const roughness = material.pbrMetallicRoughness.metallicRoughnessTexture;
+  const grain = material.normalTexture;
+  assert.equal(roughness.texCoord ?? 0, grain.texCoord ?? 0);
+  assert.notEqual(print.texCoord ?? 0, grain.texCoord ?? 0);
+  for (const map of [print, roughness, grain]) {
+    assert.ok(Number.isInteger(images[textures[map.index].source].bufferView), 'texture is embedded');
+  }
+  const shell = meshes.flatMap(mesh => mesh.primitives).filter(piece => piece.material === jacket);
+  assert.ok(shell.length > 0);
+  for (const { attributes } of shell) {
+    assert.ok(Object.hasOwn(attributes, `TEXCOORD_${print.texCoord ?? 0}`));
+    assert.ok(Object.hasOwn(attributes, `TEXCOORD_${grain.texCoord ?? 0}`));
+  }
+});
