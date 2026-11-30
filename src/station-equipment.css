@@ -1,0 +1,227 @@
+/* The rack and the pressure helmet are permanent cockpit hardware. Their
+   orthographic renders stay usable during context loss and on older phones. */
+#game {
+  --helmet-width: 332px;
+  --monitor-top: calc(var(--header) + 73px);
+}
+.top {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+.top .mission-track { justify-self: center; }
+
+.top .tools {
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px 4px;
+  border: 1px solid #293935;
+  border-radius: 8px;
+  background: linear-gradient(#485952, #293e3a 14%, #243734 65%, #6c8377 67%, #354741 72%, #233430);
+  box-shadow: inset 0 1px #bbccbb, inset 0 -1px #172825, 1px 3px 0 #29352c;
+}
+.tools .equipment-tool {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  grid-template-rows: 38px auto;
+  gap: 1px;
+  width: 59px;
+  min-height: 54px;
+  padding: 0 2px 1px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: radial-gradient(ellipse at 52% 54%, #48605a 0%, #354a4400 75%);
+  color: #eef5df;
+}
+.tools .equipment-tool img {
+  width: 100%;
+  height: 38px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 1px #10201f);
+  transition: transform .16s ease-out;
+}
+.tools .equipment-tool b {
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: .095em;
+  text-shadow: 0 1px #18312a;
+}
+.tools .equipment-tool small {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 13px;
+  padding: 1px 3px;
+  border: 1px solid #354c40;
+  border-radius: 4px;
+  background: #c4d9a9;
+  color: #203831;
+  font: bold 9px/1.15 ui-monospace, monospace;
+}
+.tools .equipment-tool:disabled { opacity: .64; }
+.tools .equipment-tool:enabled:is(:hover, :focus-visible),
+.tools .equipment-tool[aria-expanded=true] {
+  border-color: #8ca697;
+  background-color: #465e54;
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  :root:not([data-reduced=true]) .equipment-tool:enabled:hover img { transform: translateY(-2px) rotate(-4deg); }
+}
+.tools :is(#handoff-open,#settings-open) {
+  min-width: 30px;
+  min-height: 33px;
+  padding: 3px 6px;
+  gap: 2px;
+  border: 1px solid #7e8f82;
+  border-radius: 4px;
+  background: linear-gradient(#e5e7d2,#cad0b9 78%,#9ba58e);
+  color: #2b423a;
+  box-shadow: inset 0 1px #f4f3e0, 0 2px 1px #142521;
+}
+.tools #handoff-open { display: grid; gap: 0; justify-items: center; }
+.tools #handoff-open b { font-size: 11px; line-height: 1.3; }
+.tools #handoff-open small {
+  padding: 0 3px;
+  min-width: 14px;
+  border-radius: 2px;
+  color: #e6efc7;
+  background: #426054;
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+.player.helmet-hud {
+  width: var(--helmet-width);
+  aspect-ratio: 940 / 512;
+  border: 0;
+  background: url('/assets/station-tools/helmet.webp') center / 100% 100% no-repeat;
+  box-shadow: none;
+  filter: drop-shadow(1px 4px 2px #14231f96);
+}
+#game[data-impact=true] .helmet-hud {
+  box-shadow: none;
+  filter: drop-shadow(0 0 3px #e88450) drop-shadow(1px 4px 2px #14231f96);
+}
+.helmet-hud .player-body {
+  position: absolute;
+  inset: 23% 10% 24% 10%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+  background: transparent;
+}
+.helmet-hud .portrait {
+  width: 125px;
+  height: 105px;
+  border: 0;
+  background: transparent;
+}
+.helmet-hud .portrait::after { content: none; }
+.helmet-hud .portrait img { object-fit: contain; }
+.helmet-hud .player-data {
+  min-width: 0;
+  flex: 1;
+  gap: 5px;
+  padding: 0 1px;
+  color: #e6f4e2;
+  line-height: 1.1;
+  text-shadow: 0 1px 2px #12292b;
+}
+.helmet-hud .player-name {
+  color: #f7f6d5;
+  letter-spacing: .09em;
+  font-size: 12px;
+}
+.helmet-hud .resource {
+  grid-template-columns: 33px minmax(10px, 1fr) 28px;
+  gap: 4px;
+  font: 600 10px/1.1 var(--font);
+}
+.helmet-hud .resource b { font-family: ui-monospace, monospace; font-weight: 500; }
+.helmet-hud .resource meter { appearance: none; height: 5px; border-radius: 2px; background: #385151; }
+.helmet-hud .resource meter::-webkit-meter-bar { border: 0; border-radius: 2px; background: #385151; }
+.helmet-hud .resource meter::-moz-meter-bar { background: var(--level); }
+.helmet-hud meter::-webkit-meter-optimum-value { border-radius: 1px; }
+.helmet-hud #water-meter { --level: #91d9d6; }
+.helmet-hud #san-meter { --level: #c9db8c; }
+.helmet-hud #stability-meter { --level: #d8b984; }
+.helmet-hud .player-status { color: #acd0bf; font-size: 10px; margin: 0; }
+
+@media (min-width: 691px) {
+  #game .controls { --panel-width: min(50vw,500px); }
+  #game .campaign-dialogue { --panel-width: min(61vw,700px); }
+  #game .controls, #game .campaign-dialogue {
+    left: max(calc(var(--gutter) + var(--helmet-width) + 24px),calc((100% - var(--panel-width)) / 2));
+    right: auto;
+    width: min(var(--panel-width),calc(100% - 2 * var(--gutter) - var(--helmet-width) - 36px));
+    transform: none;
+  }
+}
+@media (691px <= width <= 900px) {
+  .top { gap: 8px; }
+  .top .mission-track { padding-inline: 6px; gap: 5px; }
+  .top .equipment-tool { width: 51px; }
+  #game { --helmet-width: 280px; }
+  .helmet-hud .portrait { width: 103px; height: 88px; }
+  .helmet-hud .player-data { gap: 4px; }
+}
+@media (max-width: 690px) {
+  #game {
+    --monitor-top: calc(var(--header) + 59px);
+    --helmet-floor: max(4px, env(safe-area-inset-bottom));
+    --helmet-height: 108px;
+    --console-clearance: calc(var(--helmet-height) + var(--helmet-floor) + 7px);
+  }
+  .top { display: flex; flex-wrap: nowrap; align-items: center; gap: 5px; }
+  .top .mission-track {
+    position: absolute;
+    top: calc(var(--monitor-top) - var(--header) + 2px);
+    right: 3px;
+    min-height: 20px;
+    max-width: 65%;
+    border: 0;
+    padding: 0 5px;
+    background: #24251f;
+    box-shadow: none;
+  }
+  .top .tools { flex: none; gap: 2px; padding: 2px 3px 3px; }
+  .top .tools .equipment-tool {
+    width: 44px;
+    min-height: 44px;
+    padding: 0 1px 1px;
+    grid-template-rows: 29px auto;
+    row-gap: 0;
+  }
+  .top .tools .equipment-tool img { height: 29px; }
+  .top .equipment-tool b { font-size: 10px; letter-spacing: .025em; }
+  .top .tools .equipment-tool small { min-width: 11px; padding: 0 2px; font-size: 8px; }
+  .top .tools #handoff-open { min-width: 32px; min-height: 34px; padding-inline: 2px; }
+  .top .tools #handoff-open b { font-size: 10px; }
+  .top .tools #settings-open { min-width: 25px; min-height: 30px; padding-inline: 2px; }
+  .player.helmet-hud {
+    left: max(4px,env(safe-area-inset-left));
+    bottom: var(--helmet-floor);
+    width: 226px;
+    height: var(--helmet-height);
+  }
+  .helmet-hud .player-body { inset: 22% 10.5% 23% 10%; }
+  .helmet-hud .portrait { width: 66px; height: 61px; }
+  .helmet-hud .player-data { gap: 2px; padding: 0; }
+  .helmet-hud .player-name { font-size: 10px; letter-spacing: .025em; }
+  .helmet-hud .resource { grid-template-columns: 27px minmax(10px,1fr) 23px; font-size: 9px; gap: 3px; }
+  .helmet-hud .resource meter { height: 4px; }
+  .helmet-hud .player-status { font-size: 9px; }
+  #game #console, #game .campaign-dialogue { bottom: var(--console-clearance); }
+  #game .arrival { bottom: max(17%,var(--console-clearance)); }
+  #game .notices { bottom: var(--console-clearance); }
+  #game[data-scene=dialogue] .notices,
+  #game:has(.repair-report:not([hidden])) .notices { bottom: auto; }
+}
+@media (max-width: 374px) {
+  .top .tools { padding-inline: 2px; gap: 1px; }
+  .top .tools .equipment-tool { width: 42px; }
+  .top .brand { padding-inline: 3px; }
+}

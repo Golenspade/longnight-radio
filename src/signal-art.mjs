@@ -96,11 +96,18 @@ function graphGrid(context, width, height) {
   for (let y = 1; y < height; y += height / 4) line(context, [[0, y], [width, y]], '#345141', 1);
 }
 
-export function drawReception(canvas, peaks, tune, status, tracking) {
+export function drawReception(canvas, peaks, tune, status, tracking, guide) {
   const { width, height } = canvas;
   const context = canvas.getContext('2d');
   graphGrid(context, width, height);
-  const color = tracking ? '#ffe39a' : status === 'noise' ? '#f4b197' : '#bedf90';
+  const missing = tracking && !guide.aligned;
+  const color = missing || status === 'noise' ? '#f4b197' : tracking ? '#ffe39a' : '#bedf90';
+  if (guide.target) {
+    const { position, width: tolerance } = guide.target;
+    context.fillStyle = guide.aligned ? '#ddf7a54a' : '#6de0c92e';
+    context.fillRect((position - tolerance) * width, 0, tolerance * width * 2, height);
+    line(context, [[(position - tolerance) * width, 2], [(position + tolerance) * width, 2]], '#93d7bf', 3);
+  }
   const points = Array.from({ length: 111 }, (_, i) => {
     const x = i / 110;
     const strength = peaks.reduce((max, peak) => Math.max(max,
@@ -110,15 +117,18 @@ export function drawReception(canvas, peaks, tune, status, tracking) {
   });
   line(context, points, color);
   line(context, [[tune * width, 2], [tune * width, height]], '#e8ead6', 1.5);
-  canvas.dataset.signalStatus = tracking ? 'recording' : status;
+  canvas.dataset.signalStatus = missing ? 'reacquire' : tracking ? 'recording' : status;
 }
 
 export function wavePeaks(buffer, count = 80) {
-  const samples = buffer.getChannelData(0);
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
   const peaks = Array.from({ length: count }, (_, i) => {
     let high = 0;
-    const end = Math.floor((i + 1) * samples.length / count);
-    for (let n = Math.floor(i * samples.length / count); n < end; n += 1) high = Math.max(high, Math.abs(samples[n]));
+    const start = Math.floor(i * buffer.length / count);
+    const end = Math.floor((i + 1) * buffer.length / count);
+    for (const samples of channels) {
+      for (let n = start; n < end; n += 1) high = Math.max(high, Math.abs(samples[n]));
+    }
     return high;
   });
   const max = Math.max(...peaks, .001);

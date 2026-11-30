@@ -147,46 +147,46 @@ function signalVoice(context, destination, kind, eventId, onEnded) {
   return { gain, sources };
 }
 
-const recordings = new Map();
+const clipRecordings = new Map();
 
-export function loadSignalRecording(kind, eventId) {
-  const key = `${kind}:${eventId}`;
-  if (!recordings.has(key)) {
+export function loadClipRecording(url) {
+  if (!clipRecordings.has(url)) {
     const OfflineContext = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!OfflineContext) return Promise.resolve(null);
-    const sampleRate = 44100;
-    const pattern = notes[kind] ?? notes.observation;
-    const task = Promise.resolve().then(() => {
-      const offline = new OfflineContext(1, Math.ceil(signalDuration(pattern) * sampleRate), sampleRate);
-      signalVoice(offline, offline.destination, kind, eventId);
-      return offline.startRendering();
-    }).catch(() => {
-      recordings.delete(key);
+    // Keep the last few clips available for reruns without decoding the whole library.
+    if (clipRecordings.size >= 8) clipRecordings.delete(clipRecordings.keys().next().value);
+    const task = fetch(url).then(response => {
+      if (!response.ok) throw new Error(`Audio HTTP ${response.status}`);
+      return response.arrayBuffer();
+    }).then(bytes => new OfflineContext(1, 1, 44100).decodeAudioData(bytes)).catch(() => {
+      if (clipRecordings.get(url) === task) clipRecordings.delete(url);
       return null;
     });
-    recordings.set(key, task);
+    clipRecordings.set(url, task);
   }
-  return recordings.get(key);
+  return clipRecordings.get(url);
 }
 
-export function playSignalRecording(buffer, onEnded) {
+export function playSignalRecording(buffer, onEnded, { limit = buffer.duration, volume = 1 } = {}) {
   if (context?.state !== 'running' || !master) return null;
   stopSignal();
   const source = context.createBufferSource();
   const gain = context.createGain();
   const started = context.currentTime;
+  const duration = Math.min(buffer.duration, limit);
   source.buffer = buffer;
+  gain.gain.value = volume;
   source.connect(gain).connect(master);
-  voice = { gain, sources: [[source, started + buffer.duration]] };
+  voice = { gain, sources: [[source, started + duration]] };
   source.onended = () => {
     source.disconnect();
     gain.disconnect();
     if (voice?.gain === gain) voice = null;
-    onEnded();
+    onEnded?.();
   };
-  source.start();
+  source.start(0, 0, duration);
   return {
-    progress: () => Math.min(1, (context.currentTime - started) / buffer.duration),
+    progress: () => Math.min(1, (context.currentTime - started) / duration),
     stop: () => { if (voice?.gain === gain) stopSignal(); },
   };
 }

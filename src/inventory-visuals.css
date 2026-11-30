@@ -59,6 +59,8 @@
   background: #253e32;
 }
 .reception-scope[data-signal-status='recording'] { border-color: #af854e; }
+.reception-scope[data-signal-status='reacquire'] { border-color: #ad5039; }
+#signal-label[data-status='reacquire'], #signal-label[data-status='noise'] { color: #8c3c29; }
 .tune-controls .dial { min-inline-size: 60px; }
 
 .signal-info {
@@ -74,6 +76,7 @@
 .signal-info h3 { color: #253e36; font-size: 13px; }
 .signal-info p { font-size: 12px; color: #385347; }
 .signal-info .signal-frequency { font: 750 15px var(--mono, monospace); font-variant-numeric: tabular-nums; }
+.clip-source { color: #2d6050; font-size: 12px; text-underline-offset: .15em; }
 .signal-player {
   margin-block: 15px;
   padding: 10px;

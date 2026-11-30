@@ -392,6 +392,17 @@ export function signalReading(state) {
   return { ...strongest, status, peaks };
 }
 
+export function receiverGuide(state, read) {
+  const required = requiredSignals(state);
+  const remaining = required.find(key => !state.working.includes(key));
+  const rare = read.peaks.find(peak => peak.rare);
+  const key = state.lock?.key ?? (read.status === 'locked' ? read.peak.key
+    : state.recovery ? `recovery.${state.recovery}` : remaining ?? (has(state, 'antenna') ? rare?.key : null));
+  const target = read.peaks.find(peak => peak.key === key);
+  const aligned = read.status === 'locked' && read.peak.key === key;
+  return { target, aligned, pending: Boolean(state.recovery || remaining || (rare && !state.capturedStrange)) };
+}
+
 export function tuneDial(state, value) {
   if (state.phase !== 'tune' || state.queue.length || !Number.isFinite(value)) return false;
   state.tuning = clamp(value, 1);
@@ -572,16 +583,16 @@ export function completeChapter(state) {
   return true;
 }
 
-export function machineView(state) {
+export function machineView(state, read = signalReading(state)) {
   const chapter = currentChapter(state);
-  const read = signalReading(state);
   const captured = read.peaks.filter(peak => state.working.includes(peak.key));
+  const guide = state.phase === 'tune' ? receiverGuide(state, read) : null;
   const target = chapter.carriers[0].position;
   const currentRepair = state.phase === 'repair' ? state.module : -1;
   const lowBand = chapter.storm && state.module === 0 && state.phase !== 'end';
   const part = partToRepair(state);
   return {
-    frequency: chapter.frequency, tuning: dialValue(state), target,
+    frequency: chapter.frequency, tuning: dialValue(state), target, guide,
     lowBand, displayFrequency: lowBand ? '213.700' : undefined,
     stage: state.stage, phase: state.phase === 'arrival' ? 'tutorial' : state.phase === 'ready' || state.phase === 'choice' ? 'story' : state.phase === 'end' ? 'done' : state.phase,
     currentRepair, repairs: chapter.repairs.map((_, i) => Number(i < state.module)),

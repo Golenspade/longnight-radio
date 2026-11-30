@@ -1,8 +1,8 @@
-import { enableAudio, loadSignalRecording, playSignal, playSignalRecording } from './audio.mjs';
+import { enableAudio, loadClipRecording, playSignalRecording } from './audio.mjs';
+import { clipAudioUrl } from './receiver-clips.mjs';
 import { drawWaveform, signalBadge, wavePeaks } from './signal-art.mjs';
 
-export function createSignalPlayer(record, node, button) {
-  const kind = record.san ? 'mystery' : 'observation';
+export function createSignalPlayer(record, node, button, onListening) {
   const section = node('section', 'signal-player');
   const transport = node('div', 'signal-transport');
   const heading = node('div', 'signal-transport-title');
@@ -18,21 +18,27 @@ export function createSignalPlayer(record, node, button) {
   let peaks;
   let generation = 0;
 
-  const ready = loadSignalRecording(kind, record.key).then(buffer => {
-    if (buffer && !disposed) {
-      peaks = wavePeaks(buffer);
-      time.textContent = `0.00 / ${buffer.duration.toFixed(2)} s`;
-      section.dataset.waveform = 'ready';
-      drawWaveform(scope, peaks);
+  const prepare = () => loadClipRecording(clipAudioUrl(record.clip)).then(buffer => {
+    if (disposed) return buffer;
+    if (!buffer) {
+      time.textContent = '音频加载失败';
+      section.dataset.waveform = 'error';
+      return null;
     }
+    peaks ??= wavePeaks(buffer);
+    time.textContent = `0.00 / ${buffer.duration.toFixed(2)} s`;
+    section.dataset.waveform = 'ready';
+    drawWaveform(scope, peaks);
     return buffer;
   });
+  let ready = prepare();
   drawWaveform(scope);
 
   function ended() {
     playback = null;
     cancelAnimationFrame(frame);
     if (disposed) return;
+    onListening(false);
     audition.textContent = '试听电波';
     section.dataset.playing = 'false';
   }
@@ -46,13 +52,10 @@ export function createSignalPlayer(record, node, button) {
     }
     if (pending) return;
     pending = true;
+    if (section.dataset.waveform === 'error') ready = prepare();
     const [enabled, buffer] = await Promise.all([enableAudio(), ready]);
     pending = false;
-    if (!enabled || disposed) return;
-    if (!buffer) {
-      playSignal(kind, record.key);
-      return;
-    }
+    if (!enabled || disposed || !buffer) return;
     const playGeneration = ++generation;
     playback = playSignalRecording(buffer, () => {
       if (disposed || playGeneration !== generation) return;
@@ -61,6 +64,7 @@ export function createSignalPlayer(record, node, button) {
       ended();
     });
     if (!playback) return;
+    onListening(true);
     audition.textContent = '停止试听';
     section.dataset.playing = 'true';
     function update() {
@@ -82,6 +86,7 @@ export function createSignalPlayer(record, node, button) {
       playback?.stop();
       playback = null;
       cancelAnimationFrame(frame);
+      onListening(false);
     },
   };
 }

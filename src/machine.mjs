@@ -90,6 +90,7 @@ function createDisplay(parent, m) {
     const powered = station !== 'dark';
     const active = powered && ['tune', 'capture', 'story', 'done'].includes(current);
     const peaks = state.spectrum ?? [];
+    const guideTarget = state.guide?.target;
     const captured = state.captured ?? [];
     const locked = current === 'capture' || current === 'tune' && state.locked === true;
     const holding = typeof state.hold === 'number';
@@ -102,7 +103,7 @@ function createDisplay(parent, m) {
     const signature = time === 0
       ? [current, frequency, state.stage, locked, station, overload, golden, Math.round(tuning * 583), Math.round(target * 583),
         Math.ceil(signal * 23), holding, Math.round(instability * 8), state.inspecting, state.status, state.rareHighlight, state.lowBand, captured.join(','),
-        ...peaks.map(peak => Math.round(peak.position * 583))].join(':')
+        guideTarget?.key, state.guide?.aligned, ...peaks.map(peak => Math.round(peak.position * 583))].join(':')
       : '';
     if (frame === previousPaint && signature === previousSignal) return;
     previousPaint = frame;
@@ -136,7 +137,8 @@ function createDisplay(parent, m) {
     if (powered) context.fillText('MHz', frequencyEnd + 6, 76);
     context.textAlign = 'right';
     context.fillStyle = locked ? '#f2e795' : trace;
-    const readout = !powered ? 'NO POWER' : state.lowBand ? 'LOW BAND LATCH' : state.inspecting ? 'SERVICE' : holding ? 'STABILISE' : overload ? 'OVERLOAD'
+    const readout = !powered ? 'NO POWER' : state.lowBand ? 'LOW BAND LATCH' : state.inspecting ? 'SERVICE'
+      : holding ? (state.guide && !state.guide.aligned ? 'REACQUIRE' : 'RECORDING') : overload ? 'OVERLOAD'
       : current === 'capture' ? 'DECODING' : golden ? 'RESONANCE'
       : state.status === 'recorded' && current === 'tune' ? 'RECORDED'
         : locked ? 'LOCKED' : active ? 'TRACKING' : 'ON STANDBY';
@@ -163,6 +165,19 @@ function createDisplay(parent, m) {
     for (let i = 0; i <= 5; i++) {
       context.fillStyle = i === 5 ? '#586b60' : '#2e3f3a';
       context.fillRect(left, top + i * (bottom - top) / 5, plotWidth, 1);
+    }
+
+    if (active && guideTarget) {
+      const guideX = left + plotWidth * guideTarget.position;
+      const bandHalfWidth = plotWidth * guideTarget.width;
+      context.fillStyle = state.guide.aligned ? '#daef9752' : '#78dfb638';
+      context.fillRect(Math.max(left, guideX - bandHalfWidth), top, Math.min(right, guideX + bandHalfWidth) - Math.max(left, guideX - bandHalfWidth), bottom - top);
+      context.fillStyle = '#a7e5cc';
+      context.beginPath();
+      context.moveTo(guideX - 6, top + 2);
+      context.lineTo(guideX + 6, top + 2);
+      context.lineTo(guideX, top + 9);
+      context.fill();
     }
 
     // Drift touches the phosphor halo, leaving the true tuning position readable.
