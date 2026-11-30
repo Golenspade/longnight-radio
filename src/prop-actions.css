@@ -1,0 +1,16 @@
+.kit-icon { width: 54px; height: 53px; object-fit: contain; justify-self: center; }
+body:has(#prop-cinema[open]) #modal { visibility: hidden; }
+body:has(#prop-cinema[open]) #modal::backdrop { background: transparent; }
+#prop-cinema {
+  box-sizing: border-box; width: min(800px, 96vw); max-width: 96vw; max-height: 95dvh;
+  margin: auto; padding: 0; border: 1px solid #587470; border-radius: 8px;
+  background: #152723; color: #edf3dd; box-shadow: 0 14px 58px #07171770;
+}
+#prop-cinema::backdrop { background: #081412ce; }
+#prop-cinema video { display: block; width: 100%; max-height: 76dvh; aspect-ratio: 16/9; object-fit: contain; background: #0b1114; }
+.prop-cinema-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; }
+.prop-cinema-foot output { font-size: 14px; }
+.prop-cinema-foot button { flex-shrink: 0; padding: 6px 12px; color: inherit; background: #30463d; border: 1px solid #8ba18a; border-radius: 4px; }
+.helmet-hud .portrait #player-hat { position: absolute; width: 57%; height: 50%; left: 18%; top: -2%; pointer-events: none; transform: rotate(-8deg); }
+.helmet-hud .portrait #player-hat[hidden] { display: none; }
+.portrait[data-render="webgl"][data-headgear]:not([data-hat-ready]) #player-hat { visibility: visible; z-index: 1; }

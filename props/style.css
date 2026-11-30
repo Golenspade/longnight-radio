@@ -60,3 +60,5 @@ body.embedded main { width: calc(100% - 16px); margin: 8px auto; gap: 9px; }
   .controls { padding: 6px; } .controls button, #forms button { padding: 4px 6px; font-size: 12px; }
   .detail { padding: 10px; }
 }
+#action-video { display: block; width: 100%; height: 100%; max-height: inherit; object-fit: contain; background: #101719; }
+.stage:has(#action-video:not([hidden])) { background: #101719; }

@@ -2,7 +2,7 @@
 // The burnt hat and the noodles are stages of one story item.
 export const props = [
   { id: 'electrolyte', name: '电解质水（偷来的）', detail: '瓶身印着萌版羽啾。饮用后补充水分，当理智和稳定度都低于一半时，也能少量恢复这两项数值。' },
-  { id: 'virtual-b', name: '虚拟B', detail: '正面铸着 chu2u，背面是星空中的羽啾。捏碎后获得货币。' },
+  { id: 'virtual-b', name: '虚拟B', detail: '正面铸着 chu2u，背面是星空中的羽啾。用触手抛起，翻过一圈后化作星币。' },
   { id: 'ice-fu', name: '冰福（和谐版）', detail: '一枚实体的「福」字封在冰块里。使用后立刻恢复大量理智。' },
   { id: 'verdict-chart', name: '出轨判定表', detail: '三栏判定已经被圈画了许多次，最左一栏留下的笔迹最深。' },
   { id: 'lotus-sticks', name: '一包荷花', detail: '宇宙标志印在烟盒式包装上。掀开翻盖，里面装的是巧克力饼干棒。' },

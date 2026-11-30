@@ -1,3 +1,4 @@
+import { canUseProp, carriedProp, restoreKit } from './prop-kit.mjs';
 import * as narrative from './campaign-data.mjs';
 import { branchScenes, chapters, clearout, drops, gear, numberNotes, outcomes, reviewScenes, supplies } from './campaign-data.mjs';
 
@@ -22,7 +23,7 @@ export const galleryNames = [...new Set([
 
 export function newShift(previous = null) {
   return {
-    version: 3, stage: 0, phase: 'arrival', queue: [], elapsed: 0, work: 0, total: 0, tuning: .08,
+    version: 3, kit: restoreKit(), stage: 0, phase: 'arrival', queue: [], elapsed: 0, work: 0, total: 0, tuning: .08,
     module: 0, openBay: false, repairStep: 0, connected: [], working: [], drift: 0,
     water: 93, san: 100, stability: 72, warnings: 0, coins: 0, stock: { water: 1 }, owned: [],
     records: {}, submitted: [], reviewBase: 0, reviews: {}, clues: [], notebook: false,
@@ -140,6 +141,7 @@ function beginWork(state) {
       changeStability(state, has(state, 'turbine') ? -6 : -16);
       changeSan(state, -10);
     }
+    skipLatteModule(state);
   }
 }
 
@@ -204,6 +206,11 @@ function warnBodyStatus(state) {
 
 function endShift(state, ending, after = null) {
   Object.assign(state, { phase: 'end', result: ending, lock: null, queue: [] });
+  const hat = state.kit.slots.indexOf('foil-hat-burnt');
+  if (hat !== -1 && ['normal', 'true'].includes(ending)) {
+    state.kit.slots[hat] = 'clam-noodles';
+    state.kit.cookPending = true;
+  }
   seen(state.discovered, ending);
   if (after) enqueue(state, after);
   enqueue(state, 'ending');
@@ -220,7 +227,10 @@ function changeWater(state, by) {
   if (state.water <= 0 && state.phase !== 'end') endShift(state, 'bad');
 }
 const changeSan = (state, by) => { state.san = clamp(state.san + (by < 0 && has(state, 'headphones') ? by / 2 : by)); };
-const changeStability = (state, by) => { state.stability = clamp(state.stability + by, stabilityLimit(state)); };
+function changeStability(state, by) {
+  if (by < 0 && state.kit.guardStage === state.stage) return;
+  state.stability = clamp(state.stability + by, stabilityLimit(state));
+}
 
 function runReview(state) {
   const chapter = currentChapter(state);
@@ -282,6 +292,7 @@ export function chooseEvent(state, choice) {
     } else return false;
     if (state.phase !== 'end') {
       state.phase = 'repair';
+      skipLatteModule(state);
       enqueue(state, choice === 'protect' ? 'branch-leakProtect' : 'branch-leakDrink');
     }
     return true;
@@ -334,7 +345,20 @@ export function repairStep(state, action) {
   if (part.kind !== 'choice' && state.repairStep < part.steps.length) return 'progress';
 
   changeStability(state, state.stage === 5 || state.stage === 6 ? 10 : 6);
-  state.module += 1;
+  advanceRepair(state);
+  skipLatteModule(state);
+  return 'fixed';
+}
+
+function skipLatteModule(state) {
+  if (state.phase === 'repair' && state.kit.latteStage === state.stage && state.kit.latteModule === state.module) {
+    delete state.kit.latteStage;
+    delete state.kit.latteModule;
+    advanceRepair(state);
+  }
+}
+function advanceRepair(state, next = state.module + 1) {
+  state.module = next;
   state.openBay = false;
   state.repairStep = 0;
   state.connected = [];
@@ -342,11 +366,11 @@ export function repairStep(state, action) {
     state.phase = state.stage === 7 && state.deep == null ? 'choice' : 'tune';
     if (state.stage === 0) enqueue(state, 'power-on');
   }
-  return 'fixed';
 }
 
 const defaultNoise = [.9, .44, .67, .59, .68, .73, .48, .56, .73, .75];
-const width = state => (.081 - state.stage * .0056) * (has(state, 'knob') ? 1.34 : 1) * (state.buffs.includes('isotonic') ? 1.18 : 1);
+const width = state => (.081 - state.stage * .0056) * (has(state, 'knob') ? 1.34 : 1) * (state.buffs.includes('isotonic') ? 1.18 : 1)
+  * (state.buffs.includes('guide-wide') ? 1.35 : state.buffs.includes('guide-narrow') ? .76 : 1);
 const rareDrift = state => .83 + .027 * Math.sin(state.elapsed * 1.42) + .011 * Math.sin(state.elapsed * 2.3);
 export const dialDrift = state => Math.max(0, 48 - state.san) * .00042
   * (Math.sin(state.elapsed * 4.9) + .35 * Math.sin(state.elapsed * 7.5));
@@ -574,6 +598,75 @@ export function useItem(state, id) {
   return true;
 }
 
+export function useProp(state, id, random = Math.random) {
+  if (!canUseProp(state, id)) return null;
+  const index = state.kit.slots.indexOf(id);
+  const { action, name } = carriedProp(id);
+  let receipt = name + '已使用';
+  switch (id) {
+    case 'drive-30tb':
+      state.kit.expanded = true;
+      return { action, receipt: '硬盘已接通 · 装备槽 3 → 4' };
+    case 'foil-hat':
+      state.kit.slots[index] = 'foil-hat-worn';
+      state.kit.guardStage = state.stage + 1;
+      return { action, receipt: '锡纸帽已戴好' };
+    case 'foil-hat-worn':
+      state.kit.slots[index] = 'foil-hat-burnt';
+      delete state.kit.guardStage;
+      return { action, receipt: '帽沿已烧穿 · 烧毁的帽子仍戴在头上' };
+    case 'virtual-b':
+      state.coins += 30;
+      receipt = '虚拟B已兑换 · +30 星币';
+      break;
+    case 'electrolyte':
+      changeWater(state, 30);
+      if (state.san < 50 && state.stability < 50) { changeSan(state, 8); changeStability(state, 8); }
+      break;
+    case 'ice-fu': changeSan(state, 45); break;
+    case 'verdict-chart': {
+      changeSan(state, -5);
+      changeStability(state, -5);
+      const roll = Math.floor(random() * 6);
+      [changeSan, changeWater, changeStability][Math.floor(roll / 2)](state, roll % 2 ? -12 : 12);
+      receipt = '整列已划销 · ' + ['理智 +12', '理智 −12', '水分 +12', '水分 −12', '稳定度 +12', '稳定度 −12'][roll];
+      break;
+    }
+    case 'lotus-sticks':
+      changeSan(state, 20); changeStability(state, 15); changeWater(state, -5);
+      break;
+    case 'friends-chu':
+      changeWater(state, 100); changeSan(state, -25); changeStability(state, -12);
+      break;
+    case 'fault-lamp':
+      advanceRepair(state, currentChapter(state).repairs.length);
+      receipt = '断路器已跳闸 · 本回合修机结束';
+      break;
+    case 'summer-spirit':
+      changeSan(state, 100); changeStability(state, -12); changeWater(state, -8);
+      break;
+    case 'guidebook': {
+      const wide = random() < .5;
+      state.buffs = state.buffs.filter(buff => !['guide-wide', 'guide-narrow'].includes(buff));
+      state.buffs.push(wide ? 'guide-wide' : 'guide-narrow');
+      receipt = wide ? '善意引导 · 本关波峰变宽' : '恶意引导 · 本关波峰变窄';
+      break;
+    }
+    case 'butter-latte': {
+      changeWater(state, 10);
+      const next = chapters[state.stage + 1];
+      if (next?.repairs.length) {
+        state.kit.latteStage = state.stage + 1;
+        state.kit.latteModule = Math.floor(random() * next.repairs.length);
+      }
+      break;
+    }
+    case 'clam-noodles': receipt = '花甲粉吃完了'; break;
+  }
+  state.kit.slots.splice(index, 1);
+  return { action, receipt };
+}
+
 export function completeChapter(state) {
   if (state.phase !== 'tune' || state.queue.length || !tuneComplete(state) || !canCloseChapter(state) || state.recovery) return false;
   runReview(state);
@@ -627,7 +720,7 @@ export function restoreShift(raw) {
     if (save?.version !== 3 || !chapters[save.stage] || !modes.includes(save.phase)) return newShift();
     // Timers are relative active-play durations, so restoring the tab never charges time away.
     const base = newShift();
-    const state = { ...base, ...save, lock: null };
+    const state = { ...base, ...save, kit: restoreKit(save.kit), lock: null };
     for (const key of ['queue', 'connected', 'working', 'owned', 'submitted', 'clues', 'buffs', 'events', 'known', 'discovered', 'gallery', 'heardRadio']) {
       if (!Array.isArray(state[key])) state[key] = base[key];
     }

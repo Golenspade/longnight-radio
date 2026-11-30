@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { bindCatFace } from './cat-face.mjs';
 import { loadCastModel } from './cast-assets.mjs';
 
-export function mountPlayerPortrait(canvas, { getPose, reduced }) {
+export function mountPlayerPortrait(canvas, { getPose, getHat = () => null, reduced }) {
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true, preserveDrawingBuffer: true });
   if (!context) return;
 
@@ -57,9 +58,51 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
     lost = false;
   });
 
+  const hatRoot = new THREE.Group();
+  observer.add(hatRoot);
+  let requestedHat, foilLight;
+  function lightFoil(model) {
+    if (!foilLight) {
+      const room = new RoomEnvironment();
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      foilLight = pmrem.fromScene(room, .035);
+      room.dispose();
+      pmrem.dispose();
+    }
+    model.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      for (const material of [].concat(mesh.material)) {
+        material.envMap = foilLight.texture;
+        material.envMapIntensity = .72;
+      }
+    });
+  }
+  function updateHat(id) {
+    requestedHat = id;
+    hatRoot.clear();
+    delete frameSize.dataset.hatReady;
+    changedSize = true;
+    if (!id) return;
+    loadCastModel(id, new URL('./assets/props/models/', document.baseURI)).then(model => {
+      if (requestedHat !== id) return;
+      lightFoil(model);
+      const box = new THREE.Box3().setFromObject(model, true);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const scale = .80 / size.x;
+      model.scale.setScalar(scale);
+      model.position.set(-center.x * scale, .17 - box.min.y * scale, .15 - center.z * scale);
+      hatRoot.add(model);
+      frameSize.dataset.hatReady = id;
+      changedSize = true;
+    }).catch(error => { console.warn('Hat model unavailable', error); });
+  }
+
   function draw(now) {
     requestAnimationFrame(draw);
     if (lost || document.hidden || now - lastDraw < 24) return;
+    const hat = getHat();
+    if (requestedHat !== hat) updateHat(hat);
     const nextPose = getPose();
     const quiet = reduced();
     const tracking = (quiet ? gaze.lengthSq() : gaze.distanceToSquared(target)) > .00002;
@@ -84,7 +127,9 @@ export function mountPlayerPortrait(canvas, { getPose, reduced }) {
     else gaze.lerp(target, 1 - Math.exp(-elapsed / 76));
     const time = quiet ? 0 : now / 1000;
     observer.position.y = .018 * Math.sin(time * 2) - (pose === 'dry' ? .09 : 0);
-    observer.scale.y = pose === 'dry' ? .78 : pose === 'thirst' ? .93 : 1;
+    const fit = hat ? .69 : 1;
+    if (hat) observer.position.y -= .092;
+    observer.scale.set(fit, fit * (pose === 'dry' ? .78 : pose === 'thirst' ? .93 : 1), fit);
     observer.rotation.set(.035 - gaze.y * .11, -.43 + gaze.x * .22, pose === 'woozy' ? -.24 : -.20);
     animateFace(pose, time, false);
     renderer.render(scene, camera);

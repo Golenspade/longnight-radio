@@ -10,15 +10,24 @@ const forms = byId('forms');
 const download = byId('download');
 const assetRoot = new URL('../assets/props/', document.baseURI);
 const assetUrl = (id, kind) => new URL(kind === 'model' ? 'models/' + id + '.glb' : 'icons/' + id + '.webp', assetRoot).href;
-let mode = 'model', id, generation = 0, stage, initializing;
+const params = new URLSearchParams(location.search);
+const video = byId('action-video');
+const actionButton = byId('show-action');
+const cookButton = byId('show-cook');
+const clipUrl = key => new URL('../assets/prop-actions/' + key + '.mp4', document.baseURI).href;
+video.muted = params.get('sound') === '0';
+let mode = params.get('view') === 'action' ? 'action' : 'model', id, generation = 0, stage, initializing;
 const embedded = new URLSearchParams(location.search).get('embedded') === '1';
 document.body.classList.toggle('embedded', embedded);
 
 function select(id) {
   if (embedded) {
     history.replaceState(null, '', '#' + id);
-    displaySelection();
-  } else if (location.hash.slice(1) !== id) location.hash = id;
+    displaySelection(true);
+  } else if (location.hash.slice(1) !== id) {
+    history.pushState(null, '', '#' + id);
+    displaySelection(true);
+  }
 }
 function message(copy) {
   status.hidden = !copy;
@@ -27,13 +36,50 @@ function message(copy) {
 function updateControls() {
   const isModel = mode === 'model';
   modelButton.setAttribute('aria-pressed', String(isModel));
-  iconButton.setAttribute('aria-pressed', String(!isModel));
+  const isAction = mode === 'action';
+  iconButton.setAttribute('aria-pressed', String(mode === 'icon'));
+  actionButton.setAttribute('aria-pressed', String(isAction));
+  cookButton.hidden = !isAction || id !== 'clam-noodles';
+  cookButton.textContent = video.dataset.clip === 'clam-noodles' ? '看吃粉' : '看合锅';
+  byId('turn').hidden = byId('reset').hidden = isAction;
+  if (isAction) {
+    download.href = clipUrl(video.dataset.clip);
+    download.download = video.dataset.clip + '.mp4';
+    download.textContent = '下载使用动画 · MP4';
+    return;
+  }
   byId('turn').disabled = byId('reset').disabled = !isModel || canvas.hidden;
   download.href = assetUrl(id, mode);
   download.download = id + (isModel ? '.glb' : '.webp');
   download.textContent = isModel ? '下载模型 · GLB' : '下载图标 · WebP';
 }
+function stopVideo() {
+  if (!video.hidden) {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    video.hidden = true;
+  }
+}
+function showAction(play, key = id === 'clam-noodles' ? 'eat-clam-noodles' : id) {
+  mode = 'action';
+  generation++;
+  stage?.cancel();
+  delete canvas.dataset.prop;
+  canvas.hidden = illustration.hidden = true;
+  video.hidden = false;
+  video.dataset.clip = key;
+  video.src = clipUrl(key);
+  video.setAttribute('aria-label', byId('name').textContent + ' · ' + (key === 'clam-noodles' ? '合锅' : '使用动画'));
+  message('');
+  updateControls();
+  if (play) video.play().catch(() => { /* The native play control stays available. */ });
+}
+video.addEventListener('error', () => {
+  if (!video.hidden && video.hasAttribute('src')) message('动画暂时无法载入。');
+});
 function showIcon(notice = '') {
+  stopVideo();
   mode = 'icon';
   generation++;
   stage?.cancel();
@@ -44,6 +90,7 @@ function showIcon(notice = '') {
   updateControls();
 }
 async function showModel() {
+  stopVideo();
   mode = 'model';
   const ticket = ++generation;
   delete canvas.dataset.prop;
@@ -87,7 +134,7 @@ for (const prop of catalogEntries) {
   byId('items').append(button);
 }
 
-function displaySelection() {
+function displaySelection(play = false) {
   const hash = location.hash.slice(1);
   const owner = propFromId(hash);
   const prop = owner ?? props[0];
@@ -121,25 +168,29 @@ function displaySelection() {
   }));
   if (refocus) forms.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
   if (mode === 'model') void showModel();
+  else if (mode === 'action') showAction(play === true);
   else showIcon();
 }
 
 canvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();
   modelButton.disabled = true;
-  showIcon('三维画面已中断，已显示图标。');
+  if (mode === 'model') showIcon('三维画面已中断，已显示图标。');
 });
 canvas.addEventListener('webglcontextrestored', () => {
   modelButton.disabled = false;
   message('');
 });
 modelButton.addEventListener('click', () => { if (mode !== 'model') void showModel(); });
+actionButton.addEventListener('click', () => showAction(true));
+cookButton.addEventListener('click', () => showAction(true, video.dataset.clip === 'clam-noodles' ? 'eat-clam-noodles' : 'clam-noodles'));
 iconButton.addEventListener('click', () => showIcon());
 byId('turn').addEventListener('click', () => stage?.flip());
 byId('reset').addEventListener('click', () => stage?.reset());
 window.addEventListener('hashchange', displaySelection);
 window.addEventListener('pagehide', event => {
+  video.pause();
   if (!event.persisted) { generation++; stage?.dispose(); }
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) stage?.draw(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) video.pause(); else stage?.draw(); });
 displaySelection();

@@ -94,6 +94,7 @@
       <div class="player-body">
         <div class="portrait">
           <img id="player-image" src="./assets/campaign/portraits/rookie-wet.webp" alt="" width="84" height="64">
+          <img id="player-hat" alt="" hidden>
           <canvas id="player-canvas" aria-hidden="true"></canvas>
         </div>
         <div class="player-data">
@@ -163,5 +164,9 @@
     <div class="modal-inner"><h2 id="modal-title" tabindex="-1"></h2><div id="modal-body"></div></div>
   </template>
   <noscript>本游戏需要启用 JavaScript 后才能加载 3D 场景。</noscript>
+  <dialog id="prop-cinema" aria-label="道具使用动画">
+    <video controls playsinline preload="none"></video>
+    <div class="prop-cinema-foot"><output aria-live="polite"></output><button type="button">返回游戏</button></div>
+  </dialog>
 </body>
 </html>

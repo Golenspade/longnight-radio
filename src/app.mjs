@@ -18,9 +18,13 @@ import {
   chooseBanter, chooseEvent, completeChapter, continueScene, currentChapter, currentScene, enterHiddenBand, galleryNames, has,
   inspectBay, machineView, newShift, normalQuota, observeTime, partToRepair, pendingSignals, recordByKey,
   rememberRadioClip, reopenEnding, repairStep, requestedReview, requiredSignals, restoreShift, signalReading, stabilityLimit,
-  startCapture, startShift, stationMood, submittedThisCycle, submitSignals, tuneComplete, tuneDial, turnRate, useItem, useOrdinaryBand,
+  startCapture, startShift, stationMood, submittedThisCycle, submitSignals, tuneComplete, tuneDial, turnRate, useItem, useOrdinaryBand, useProp,
 } from './campaign.mjs';
 import { createWorld } from './world.mjs';
+import './prop-actions.css';
+import { props } from './prop-catalog.mjs';
+import { buyProp, canUseProp, carriedProp, kitCapacity, propPrices, purchaseIssue, wornHat } from './prop-kit.mjs';
+import { createPropCinema } from './prop-cinema.mjs';
 import { mountPlayerPortrait } from './player-portrait.mjs';
 import { enableAudio, loadClipRecording, playCue, playSignal, playSignalRecording, silenceAudio } from './audio.mjs';
 import { legacySaveKey, restoreSave, saveKey } from './game.mjs';
@@ -91,6 +95,7 @@ let lastWrite = performance.now();
 let lastTick = performance.now();
 let lastDraw = '';
 let previousScene = '';
+const propCinema = createPropCinema();
 let hudPose = 'wet';
 let lastChapter = state.stage;
 let lastRecordTotal = Object.keys(state.records).length;
@@ -327,6 +332,17 @@ function renderHud(scene) {
   setMeter('san', state.san);
   setMeter('stability', state.stability, stabilityLimit(state));
   hudPose = portraitPose(scene);
+  const hat = wornHat(state.kit);
+  const portrait = $('player-canvas').parentElement;
+  if (hat) {
+    portrait.dataset.headgear = hat;
+    setImage($('player-hat'), new URL('./assets/prop-actions/' + hat + '-portrait.webp', document.baseURI).href);
+  } else {
+    delete portrait.dataset.headgear;
+    $('player-hat').hidden = true;
+  }
+  portrait.setAttribute('role', 'img');
+  portrait.setAttribute('aria-label', hat === 'foil-hat-burnt' ? '宇宙猫戴着烧毁的锡纸帽' : hat ? '宇宙猫戴着锡纸帽' : '宇宙猫');
   setImage($('player-image'), `${assets}portraits/rookie-${hudPose}.webp`);
   setText($('objective-index'), `CH ${digits(state.stage + 1)}`);
   setText($('objective-code'), chapter.zone);
@@ -539,6 +555,11 @@ function render() {
   renderHud(scene);
   renderControls();
   renderInbox();
+  if (state.kit.cookPending && !propCinema.playing) {
+    delete state.kit.cookPending;
+    save();
+    propCinema.show({ action: 'clam-noodles', receipt: '两顶锡纸帽合成了一锅花甲粉' }, state.options.sound, reduced());
+  }
 }
 
 function updateFrame(project) {
@@ -712,8 +733,8 @@ function handoff(keys) {
 function openPropCatalog(returnTo, returnLabel) {
   makeDialog('CHUXSA', '道具图鉴', body => {
     const frame = node('iframe', 'prop-catalog-frame');
-    frame.src = './props/?embedded=1';
-    frame.title = '局内道具的三维模型与图标';
+    frame.src = './props/?embedded=1&sound=' + Number(state.options.sound);
+    frame.title = '局内道具模型、图标与使用动画';
     body.append(frame, serviceUI.actions(button(returnLabel, returnTo)));
   }, 'prop-catalog');
 }
@@ -731,6 +752,16 @@ function showShop() {
     const categories = [
       serviceUI.shelf('常驻补给', supplies.map(shopCard), 'service-consumables'),
       serviceUI.shelf('限量改装', gear.map(shopCard), 'service-upgrades'),
+      serviceUI.shelf('局内道具', props.filter(prop => Object.hasOwn(propPrices, prop.id)).map(prop => {
+        const issue = purchaseIssue(state, prop.id);
+        const action = button(issue || '购买', () => {
+          if (buyProp(state, prop.id)) { sfx('buy'); changed(true); }
+        }, 'subtle', Boolean(issue));
+        action.dataset.kitBuy = prop.id;
+        action.setAttribute('aria-label', '购买' + prop.name);
+        return serviceUI.card({ key: prop.id, title: prop.name, meta: propPrices[prop.id] + ' 星币',
+          visual: kitIcon(prop.id), detail: prop.detail, action });
+      })),
     ];
     const jump = serviceUI.actions(...categories.map(shelf => {
       const heading = shelf.firstElementChild;
@@ -764,12 +795,42 @@ function buyItem(id) {
   changed(true);
 }
 
+function kitIcon(id) {
+  const image = node('img', 'kit-icon');
+  image.src = new URL('./assets/props/icons/' + id + '.webp', document.baseURI).href;
+  image.alt = '';
+  image.loading = 'lazy';
+  return image;
+}
+
+function kitCard(id, index) {
+  const entry = carriedProp(id);
+  const label = id === 'fault-lamp' && state.phase !== 'repair' ? '修机时使用' : entry.label;
+  const action = button(label, () => {
+    if (propCinema.playing) return;
+    const used = useProp(state, id);
+    if (!used) return;
+    changed();
+    propCinema.show(used, state.options.sound, reduced(), () => {
+      if (currentScene(state)) closeModal();
+      else if (modalKind === 'bag') showBag();
+    });
+  }, 'subtle', !canUseProp(state, id));
+  action.dataset.kitAction = entry.action ?? id;
+  return serviceUI.card({ key: 'kit-' + index, title: entry.name, visual: kitIcon(entry.icon),
+    meta: id === 'drive-30tb' ? '站长配发' : '槽 ' + (index + 1), action });
+}
+
 function showBag() {
   makeDialog('RX–07 / 随身行囊', '补给与纸条', body => {
     body.append(serviceUI.actions(button('道具图鉴', () => openPropCatalog(showBag, '返回行囊'))));
     const inventory = [...supplies, drops[0]].filter(item => state.stock[item.id]);
     body.append(serviceUI.summary([['含水量', `${Math.ceil(state.water)}%`], ['San', `${Math.ceil(state.san)}%`],
       ['稳定度', `${Math.ceil(state.stability)}%`]]));
+    const kit = state.kit;
+    const cards = kit.slots.map(kitCard);
+    if (state.stage >= 1 && !kit.expanded && state.phase !== 'end') cards.push(kitCard('drive-30tb', 'drive'));
+    body.append(serviceUI.shelf('装备槽 · ' + kit.slots.length + ' / ' + kitCapacity(kit), cards));
     if (inventory.length) body.append(serviceUI.shelf('随身补给', inventory.map(item => {
       const action = button('使用', () => {
         if (!useItem(state, item.id)) return;
@@ -1009,7 +1070,7 @@ function showSettings() {
   makeDialog('RX–07 / SETTINGS', '值班设置', body => {
     addText(body, '对话、菜单和离开页面期间暂停生存计时。进度保存在此浏览器。');
     addList(body, '播放与显示', [
-      itemRow('电波音效', '界面提示音和捕获后的自动预听。', button(state.options.sound ? '关闭' : '开启', async () => {
+      itemRow('电波音效', '界面提示音、道具使用声和捕获后的自动预听。', button(state.options.sound ? '关闭' : '开启', async () => {
         state.options.sound = !state.options.sound;
         if (state.options.sound) {
           state.options.sound = await enableAudio();
@@ -1053,7 +1114,7 @@ function tick() {
   const now = performance.now();
   const seconds = Math.min(.25, (now - lastTick) / 1000);
   lastTick = now;
-  if (!active) return;
+  if (!active || propCinema.playing) return;
   if (state.san < 39 && !state.queue.length && !$('modal').open && now >= nextWhisper && state.options.sound) {
     playCue('whisper');
     nextWhisper = now + 10500;
@@ -1131,7 +1192,7 @@ $('player-image').addEventListener('error', event => {
 document.addEventListener('click', () => { if (state.options.sound) void enableAudio(); }, { capture: true, once: true });
 motionPreference.addEventListener('change', render);
 render();
-mountPlayerPortrait($('player-canvas'), { getPose: () => hudPose, reduced });
+mountPlayerPortrait($('player-canvas'), { getPose: () => hudPose, getHat: () => wornHat(state.kit), reduced });
 stageTimer = setTimeout(booted, 1500);
 try {
   world = createWorld({
