@@ -11,14 +11,17 @@ export const props = [
   { id: 'summer-spirit', name: '夏风精灵', detail: '撬开的生蚝壳里装着一枚红白相间的北极贝。' },
   { id: 'guidebook', name: '引导书', detail: '一本再普通不过的书。翻开后，得到的引导既可能扩大波峰预读范围，也可能让它变窄。' },
   { id: 'butter-latte', name: '小黄油拿铁', detail: '咖啡杯上的羽啾把天线换成了鹿角，取「不停的鹿」之意。' },
-  { id: 'foil-hat', name: '锡纸帽', detail: '用锡纸折成的防护帽。第二次使用后烧毁，在特定结局路线中会变成一份花甲粉。',
+  { id: 'foil-hat', name: '锡纸帽', detail: '用锡纸折成的防护帽。在特定结局中，两顶烧损的锡纸帽会合成一口炖花甲粉的锅。',
     forms: [
       { id: 'foil-hat', name: '完好' },
       { id: 'foil-hat-burnt', name: '烧毁' },
-      { id: 'clam-noodles', name: '花甲粉' },
+      { id: 'clam-noodles', name: '锡纸花甲粉', listed: true,
+        detail: '两顶烧损的锡纸帽合成一口锅，细粉丝和带壳花甲在汤里炖熟。飞船升空后，羽啾和宇宙猫围坐炉边，分食这锅花甲粉。' },
     ] },
   { id: 'drive-30tb', name: '30TB 硬盘', detail: '站长交给你的两块企业级机械硬盘，用于把三个道具槽永久扩充到四个。' },
 ];
+
+export const catalogEntries = props.flatMap(prop => [prop, ...(prop.forms ?? []).filter(form => form.listed)]);
 
 export function propFromId(id) {
   return props.find(prop => prop.id === id || prop.forms?.some(form => form.id === id));

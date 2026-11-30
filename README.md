@@ -50,7 +50,7 @@ blender --background --factory-startup --python-exit-code 1 --python art/render-
 
 ## 局内道具美术
 
-[道具图鉴](./props/) 收录正式剧本列出的 12 件局内道具。锡纸帽可以切换完好、烧毁和花甲粉三种形态。可在行囊或技术猫商店打开图鉴，拖动模型查看正背面，也可以切换到单独绘制的透明图标。网页按需加载当前一件模型。道具用途取自剧本，本次接入的是美术图鉴，游戏进度、库存与消费逻辑仍由现行关卡驱动。[正式剧本道具清单](https://docs.google.com/document/d/1JVQ270XhGnxmfcIOcYg68ZFOxmTjnEIXLhj5Ib02lLY/edit) · [策划案道具修订](https://docs.google.com/document/d/1PYmGOgmyPjoJYEJd01hDyNkRAONJdKnj0xUD0LOlAS8/edit)
+[道具图鉴](./props/) 收录正式剧本列出的 12 件局内道具。锡纸帽可以切换完好、烧毁和煮成锡纸花甲粉的三种形态。派生的[锡纸花甲粉](./props/#clam-noodles)另有独立图鉴入口。可在行囊或技术猫商店打开图鉴，拖动模型查看正背面，也可以切换到单独绘制的透明图标。网页按需加载当前一件模型。道具用途取自剧本，本次接入的是美术图鉴，游戏进度、库存与消费逻辑仍由现行关卡驱动。[正式剧本道具清单](https://docs.google.com/document/d/1JVQ270XhGnxmfcIOcYg68ZFOxmTjnEIXLhj5Ib02lLY/edit) · [策划案道具修订](https://docs.google.com/document/d/1PYmGOgmyPjoJYEJd01hDyNkRAONJdKnj0xUD0LOlAS8/edit)
 
 资源 ID 与形态对应表在 `src/prop-catalog.mjs`，可独立使用的 GLB 和 WebP 分别在 `public/assets/props/models/` 与 `public/assets/props/icons/`。两组 Blender 源码及印刷纹理在 `art/props/`。用 Blender 5.3 在仓库根目录运行以下命令，会得到可编辑的分件工程及嵌入纹理的网页模型。
 

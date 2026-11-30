@@ -37,6 +37,12 @@ export function createStage(canvas) {
   scene.add(new THREE.HemisphereLight(0xfff7e7, 0xb2bfb8, .43));
   const key = new THREE.DirectionalLight(0xffeedc, 1.35);
   key.position.set(3.5, 5, 4);
+  // All props are normalized to radius one. Only the food needs shadows between its layers.
+  Object.assign(key.shadow.camera, { left: -1.15, right: 1.15, top: 1.15, bottom: -1.15, near: 4, far: 11 });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.normalBias = .003;
+  renderer.shadowMap.autoUpdate = false;
   scene.add(key);
   const rim = new THREE.DirectionalLight(0xd4ebff, .8);
   rim.position.set(-3, 2, -4);
@@ -64,7 +70,9 @@ export function createStage(canvas) {
     // Models are normalized to a unit-radius sphere; the narrow axis controls framing.
     const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
     const halfAngle = Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect));
-    camera.position.copy(eye).normalize().multiplyScalar(1.045 / Math.sin(halfAngle));
+    // The shallow food vessel can fill more of the frame while leaving its folded ends visible.
+    const framing = id === 'clam-noodles' ? THREE.MathUtils.clamp(1 / camera.aspect, .75, 1) : 1.045;
+    camera.position.copy(eye).normalize().multiplyScalar(framing / Math.sin(halfAngle));
     orbit.target.set(0, 0, 0);
     orbit.update();
     draw();
@@ -118,7 +126,16 @@ export function createStage(canvas) {
     pivot.scale.setScalar(inv);
     pivot.position.copy(sphere.center).multiplyScalar(-inv);
     eye.copy(defaultEye);
-    if (['verdict-chart', 'clam-noodles', 'summer-spirit', 'drive-30tb'].includes(id)) eye.set(.36, .72, 1);
+    if (['verdict-chart', 'summer-spirit', 'drive-30tb'].includes(id)) eye.set(.36, .72, 1);
+    const food = id === 'clam-noodles';
+    renderer.shadowMap.enabled = key.castShadow = food;
+    if (food) {
+      eye.set(-.48, 1.03, 1);
+      next.traverse(node => {
+        if (node.isMesh) node.castShadow = node.receiveShadow = true;
+      });
+      renderer.shadowMap.needsUpdate = true;
+    }
     resize();
     reset();
   }
@@ -129,6 +146,7 @@ export function createStage(canvas) {
     orbit.dispose();
     disposeModel(activeModel);
     env.dispose();
+    key.shadow.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
   }

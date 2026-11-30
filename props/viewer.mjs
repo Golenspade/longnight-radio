@@ -1,4 +1,4 @@
-import { props, propFromId } from '../src/prop-catalog.mjs';
+import { props, catalogEntries, propFromId } from '../src/prop-catalog.mjs';
 
 const byId = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
@@ -14,9 +14,6 @@ let mode = 'model', id, generation = 0, stage, initializing;
 const embedded = new URLSearchParams(location.search).get('embedded') === '1';
 document.body.classList.toggle('embedded', embedded);
 
-function labelFor(prop, formId) {
-  return prop.name + (prop.forms ? ' · ' + prop.forms.find(f => f.id === formId).name : '');
-}
 function select(id) {
   if (embedded) {
     history.replaceState(null, '', '#' + id);
@@ -73,7 +70,7 @@ async function showModel() {
     console.warn('Prop preview is using its illustration.', error);
   }
 }
-for (const prop of props) {
+for (const prop of catalogEntries) {
   const button = document.createElement('button');
   button.className = 'entry';
   button.type = 'button';
@@ -92,17 +89,28 @@ for (const prop of props) {
 
 function displaySelection() {
   const hash = location.hash.slice(1);
-  const prop = propFromId(hash) ?? props[0];
-  const form = propFromId(hash) ? hash : prop.id;
-  if (id === form) return;
-  id = form;
-  byId('name').textContent = prop.name;
-  byId('detail').textContent = prop.detail;
-  illustration.alt = labelFor(prop, id) + '的绘制图标';
+  const owner = propFromId(hash);
+  const prop = owner ?? props[0];
+  const nextId = owner ? hash : prop.id;
+  if (id === nextId) return;
+  id = nextId;
+  const form = prop.forms?.find(form => form.id === id);
+  const entry = form?.listed ? form : prop;
+  byId('name').textContent = entry.name;
+  byId('detail').textContent = entry.detail;
+  illustration.alt = (form && !form.listed ? prop.name + ' · ' + form.name : entry.name) + '的绘制图标';
   illustration.src = assetUrl(id, 'icon');
-  for (const button of byId('items').children) button.setAttribute('aria-pressed', String(button.dataset.item === prop.id));
+  const list = byId('items');
+  for (const button of list.children) button.setAttribute('aria-pressed', String(button.dataset.item === entry.id));
+  const active = list.querySelector('[aria-pressed="true"]');
+  if (active && list.scrollWidth > list.clientWidth) {
+    const item = active.getBoundingClientRect(), bounds = list.getBoundingClientRect();
+    if (item.left < bounds.left) list.scrollLeft += item.left - bounds.left;
+    else if (item.right > bounds.right) list.scrollLeft += item.right - bounds.right;
+  }
   const refocus = forms.contains(document.activeElement);
   forms.hidden = !prop.forms;
+  if (prop.forms) forms.setAttribute('aria-label', prop.name + '的剧情形态');
   forms.replaceChildren(...(prop.forms ?? []).map(form => {
     const button = document.createElement('button');
     button.type = 'button';

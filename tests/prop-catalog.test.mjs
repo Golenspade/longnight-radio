@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { props, propFromId } from '../src/prop-catalog.mjs';
+import { props, catalogEntries, propFromId } from '../src/prop-catalog.mjs';
 
 const root = new URL('../public/assets/props/', import.meta.url);
 const ids = props.flatMap(prop => (prop.forms ?? [prop]).map(form => form.id));
@@ -19,6 +19,16 @@ test('all twelve story items and their selectable forms resolve to matching art 
     const files = readdirSync(new URL(folder, root)).filter(name => name.endsWith('.' + extension)).sort();
     assert.deepEqual(files, ids.map(id => id + '.' + extension).sort());
   }
+});
+
+test('the cooked noodles have a direct catalog entry and share the hat story sequence', () => {
+  assert.equal(catalogEntries.length, 13);
+  assert.equal(new Set(catalogEntries.map(entry => entry.id)).size, 13);
+  const dish = catalogEntries.find(entry => entry.id === 'clam-noodles');
+  assert.equal(dish.name, '锡纸花甲粉');
+  assert.match(dish.detail, /粉丝/);
+  assert.ok(propFromId('foil-hat').forms.includes(dish));
+  assert.ok(!catalogEntries.some(entry => entry.id === 'foil-hat-burnt'));
 });
 
 test('every prop has a separate self-contained GLB and transparent 512px illustration', () => {
