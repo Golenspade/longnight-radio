@@ -167,15 +167,23 @@ export function loadClipRecording(url) {
   return clipRecordings.get(url);
 }
 
-export function playSignalRecording(buffer, onEnded, { limit = buffer.duration, volume = 1 } = {}) {
+export function playSignalRecording(buffer, onEnded, { offset = 0, limit = buffer.duration, volume = 1, fade = 0 } = {}) {
   if (context?.state !== 'running' || !master) return null;
+  const duration = Math.min(buffer.duration - offset, limit);
+  if (offset < 0 || !Number.isFinite(duration) || duration <= 0) return null;
   stopSignal();
   const source = context.createBufferSource();
   const gain = context.createGain();
   const started = context.currentTime;
-  const duration = Math.min(buffer.duration, limit);
   source.buffer = buffer;
   gain.gain.value = volume;
+  if (fade > 0) {
+    const ramp = Math.min(fade, duration / 2);
+    gain.gain.setValueAtTime(0, started);
+    gain.gain.linearRampToValueAtTime(volume, started + ramp);
+    gain.gain.setValueAtTime(volume, started + duration - ramp);
+    gain.gain.linearRampToValueAtTime(0, started + duration);
+  }
   source.connect(gain).connect(master);
   voice = { gain, sources: [[source, started + duration]] };
   source.onended = () => {
@@ -184,7 +192,7 @@ export function playSignalRecording(buffer, onEnded, { limit = buffer.duration, 
     if (voice?.gain === gain) voice = null;
     onEnded?.();
   };
-  source.start(0, 0, duration);
+  source.start(started, offset, duration);
   return {
     progress: () => Math.min(1, (context.currentTime - started) / duration),
     stop: () => { if (voice?.gain === gain) stopSignal(); },

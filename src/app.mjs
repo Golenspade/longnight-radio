@@ -145,9 +145,10 @@ async function previewReception(clip) {
   const version = previewVersion;
   const buffer = await loadClipRecording(clipAudioUrl(clip));
   if (!buffer || version !== previewVersion || !state.options.sound || $('modal').open || !active) return;
+  const [offset, end] = clip.preview ?? [0, 5];
   previewPlayback = playSignalRecording(buffer, () => {
     if (version === previewVersion) previewPlayback = null;
-  }, { limit: 5, volume: .67 });
+  }, { offset, limit: end - offset, volume: .67, fade: .035 });
 }
 
 function button(copy, onClick, style = 'subtle', disabled = false) {

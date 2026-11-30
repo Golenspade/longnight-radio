@@ -12,6 +12,9 @@ test('each playable record maps to an existing, attributed livestream cut, and a
   await Promise.all(receiverClips.map(async clip => {
     assert.match(clip.source, /^https:\/\/www\.bilibili\.com\/video\/BV/);
     assert.ok(clip.credit && clip.spans.every(([from, to]) => to > from));
+    const duration = clip.spans.reduce((length, [from, to]) => length + to - from, 0);
+    const [cueIn, cueOut] = clip.preview ?? [0, 5];
+    assert.ok(0 <= cueIn && cueIn < cueOut && cueOut <= duration, clip.id);
     await access(new URL(`../public/${clip.src}`, import.meta.url));
   }));
 });
