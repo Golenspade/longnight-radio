@@ -291,8 +291,9 @@ export function prep(k, root, anchor) {
 function mountedPhoto(k, parent, id, path, x, y, w, h) {
   const card = k.group(parent, x, y, .123);
   if (id) {
-    photo(k, card, id, w, h, true);
+    photo(k, card, id, w, h);
   } else {
+    card.position.z = .152;
     k.box(card, p.paper, 0, 0, 0, w, h, .016);
     k.art(card, path, 0, .021, .013, w - .058, h - .076);
   }
@@ -313,12 +314,13 @@ export function broadcast(k, root, anchor) {
   k.box(board, p.ink, 0, 0, 0, 3.43, 1.64, .21);
   k.box(board, 0x243951, 0, -.018, .111, 3.26, 1.48, .043);
   k.placard(board, ['RX / RETURN'], 0, .673, .141, 1.29, .163, { ink: '#FFE4AA', background: '#203851' });
+  const submissions = 'campaign/bonus-photos';
   const photos = [
-    mountedPhoto(k, board, null, 'earth.webp', -1.22, .271, .69, .48),
-    mountedPhoto(k, board, null, 'campaign/contact.webp', .05, -.52, .65, .31),
-    mountedPhoto(k, board, null, 'campaign/ready.webp', 1.22, .262, .68, .43),
-    mountedPhoto(k, board, null, 'galaxy.webp', 1.19, -.359, .63, .39),
-    mountedPhoto(k, board, null, 'campaign/departure.webp', -1.23, -.352, .61, .41),
+    mountedPhoto(k, board, null, `${submissions}/03-canyon.webp`, -1.16, .298, .322, .526),
+    mountedPhoto(k, board, null, `${submissions}/01-dusk.webp`, .045, -.55, .439, .359),
+    mountedPhoto(k, board, null, `${submissions}/05-street.webp`, 1.17, .298, .306, .550),
+    mountedPhoto(k, board, null, `${submissions}/02-surf.webp`, 1.15, -.315, .306, .498),
+    mountedPhoto(k, board, null, `${submissions}/04-fields.webp`, -1.13, -.321, .329, .496),
   ];
   const choice = Object.fromEntries(['photo-night', 'photo-light'].map(id => [id, mountedPhoto(k, board, id, null, .015, .125, 1.66, .96)]));
   const capture = k.box(board, k.translucent(0xffdc8c, .82), .015, .125, .106, 1.72, 1.008, .040);

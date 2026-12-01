@@ -10,7 +10,6 @@ export function makeKit() {
   const disposables = new Set();
   const materials = new Map();
   const assets = new Map();
-  const replacementAssets = new Map();
   let alive = true;
 
   function own(resource) {
@@ -94,24 +93,6 @@ export function makeKit() {
     return mesh(parent, new THREE.PlaneGeometry(w, h), surface, x, y, z);
   }
 
-  function useArtWhenReady(surface, path) {
-    if (typeof document === 'undefined') return;
-    if (!replacementAssets.has(path)) {
-      const url = `${import.meta.env?.BASE_URL ?? './'}assets/${path}`;
-      replacementAssets.set(path, new THREE.TextureLoader().loadAsync(url).then(map => {
-        map.colorSpace = THREE.SRGBColorSpace;
-        if (alive) own(map);
-        else map.dispose();
-        return map;
-      }).catch(() => null));
-    }
-    replacementAssets.get(path).then(map => {
-      if (!alive || !map) return;
-      surface.map = map;
-      surface.needsUpdate = true;
-    });
-  }
-
   function placard(parent, lines, x, y, z, w, h, options = {}) {
     const { ink = '#d8ecf2', background = '#26394b' } = options;
     const surface = own(new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
@@ -165,10 +146,9 @@ export function makeKit() {
     alive = false;
     for (const item of disposables) item.dispose();
     disposables.clear();
-    replacementAssets.clear();
   }
 
-  return { material, translucent, mesh, group, box, cylinder, sphere, ring, tube, line, polyline, art, useArtWhenReady, placard, prop, own, dispose };
+  return { material, translucent, mesh, group, box, cylinder, sphere, ring, tube, line, polyline, art, placard, prop, own, dispose };
 }
 
 export function valueNoise(seed) {

@@ -3,8 +3,8 @@ import { palette as p } from './kit.mjs';
 
 const paperPaint = { ink: '#2b3e48', background: '#dfd2a8' };
 export const photoArt = Object.freeze({
-  'photo-night': 'observatory-sky.webp',
-  'photo-light': 'campaign/opening.webp',
+  'photo-night': 'staging/photos/night-sky.webp',
+  'photo-light': 'staging/photos/station-lights.webp',
 });
 
 export function paper(k, root, heading, notes, width = .47, height = .29) {
@@ -70,13 +70,9 @@ function consoleTimer(k, root, clock) {
 }
 
 
-export function photo(k, root, id, width = .49, height = .36, actual = false) {
+export function photo(k, root, id, width = .49, height = .36) {
   k.box(root, p.paper, 0, 0, 0, width, height, .018);
-  const image = k.art(root, photoArt[id], 0, .018, .011, width - .071, height - .075);
-  if (actual) {
-    const file = id === 'photo-light' ? 'station-lights' : 'night-sky';
-    k.useArtWhenReady(image.material, `staging/photos/${file}.webp`);
-  }
+  k.art(root, photoArt[id], 0, .018, .011, width - .071, height - .075);
   return root;
 }
 
