@@ -24,6 +24,12 @@ npm test
 
 `npm run build` 生成 `dist/`，发布使用蛟龙上的构建产物。WebGL 2 无法运行时，主要交互也可从页面操作台完成。
 
+## 音频制作
+
+游戏构建直接使用 `public/assets/radio/` 的成品。重新制作时，在 macOS 上使用 Python、NumPy、SciPy 和支持 `aac_at`、`libmp3lame` 的 FFmpeg。本版使用 Python 3.14.0、NumPy 2.4.1、SciPy 1.17.0 和 FFmpeg 8.0。
+
+从仓库根目录运行 `python3 -m art.score.build_ost` 合成 8 首场景配乐，运行 `python3 -m art.score.process_receiver` 制作接收机与电台的 34 段音频。单独制作一首或一段时，可以在命令末尾加曲目名或录音 ID，例如 `shift` 或 `chu2u-debut-apology`。
+
 ## Blender 角色模型
 
 游戏使用 Three.js 的 WebGL 2 渲染器，从 `public/assets/cast/` 加载四个 GLB。观测站与玩家头像复用新人模型的网格与材质，各自控制表情。羽啾的虹膜从上方的紫色过渡到下方的蓝色，三只宇宙猫沿用首播中的无瞳孔眼形。
