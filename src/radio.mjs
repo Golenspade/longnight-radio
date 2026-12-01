@@ -57,6 +57,7 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
   const preferences = readPreferences(storage);
   let powered = false;
   let tense = false;
+  let sceneSilence = false;
   let track = 0;
   let mode = radioBand(preferences.frequency, clips);
   let playingItem = null;
@@ -79,7 +80,7 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
     try { storage?.setItem(preferencesKey, JSON.stringify(preferences)); } catch {}
   }
   function level() {
-    return radioLevel(preferences.volume, { ...preferences, tense, type: mode.type });
+    return sceneSilence ? 0 : radioLevel(preferences.volume, { ...preferences, tense, type: mode.type });
   }
   function applyVolume() {
     if (mediaGain && context) {
@@ -87,12 +88,17 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
       audio.volume = 1;
     } else audio.volume = level();
     // Also mute the element so a hardware-volume-only browser can silence it immediately.
-    audio.muted = preferences.muted || preferences.volume === 0;
+    audio.muted = sceneSilence || preferences.muted || preferences.volume === 0;
     if (hiss && context) hiss.gain.setTargetAtTime(level() * .13, context.currentTime, .04);
   }
   function setMix(isTense) {
     if (isTense === tense) return;
     tense = isTense;
+    applyVolume();
+  }
+  function setSceneSilence(silent) {
+    if (silent === sceneSilence) return;
+    sceneSilence = silent;
     applyVolume();
   }
   function show(open = panel.hidden) {
@@ -341,8 +347,7 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
     clearTimeout(startupTimer);
     if (!powered || mode.type !== 'clip' || playingItem?.id !== mode.clip.id || reportedGeneration === updatedBy) return;
     reportedGeneration = updatedBy;
-    if (mode.clip.frequency === '287') message = '接收提示：前辈的归档笔记藏着另一段频率。';
-    if (mode.clip.frequency === '0417') message = '归档提示：下一班抄这组数字时，记得保留开头的零。';
+    message = '已收入电台切片档案。';
     showReadout();
     onClip(mode.clip);
   });
@@ -360,5 +365,5 @@ export function createSideRadio({ root, songs, clips, assetBase, onClip }) {
   input.value = formatFrequency(preferences.frequency);
   showReadout();
   applyVolume();
-  return { show, setMix, powered: () => powered, frequency: () => formatFrequency(preferences.frequency) };
+  return { show, setMix, setSceneSilence, powered: () => powered, frequency: () => formatFrequency(preferences.frequency) };
 }

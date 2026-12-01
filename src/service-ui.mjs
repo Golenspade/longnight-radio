@@ -32,11 +32,15 @@ export function createServiceUI(node) {
     if (detail) copy.append(node('span', 'service-effect', detail));
     if (flavor) copy.append(node('p', 'service-flavor', flavor));
     if (visual) {
+      visual.setAttribute('aria-hidden', 'true');
       row.classList.add('service-card-visual');
       row.append(visual);
     }
     row.append(copy);
-    if (action) row.append(action);
+    if (action) {
+      action.classList.add('service-card-action');
+      row.append(action);
+    }
     return row;
   }
 

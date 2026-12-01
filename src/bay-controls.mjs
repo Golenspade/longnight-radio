@@ -137,6 +137,11 @@ function fieldGuide(state, part, selected) {
     line([[180,70],[221,95],[204,95]], '#b0693e', 7);
     line([[221,95],[215,79]], '#b0693e', 7);
     hint = '点亮灯的 ' + bays[state.module].code + ' 把手，把整块组件抽到面前。';
+  } else if (part.completionAction && state.repairStep === part.steps.length) {
+    c.fillStyle = '#6d8e78'; c.fillRect(85, 20, 96, 107);
+    line([[132,101],[132,47]], '#ffcc76', 10);
+    line([[115,65],[132,47],[149,65]], '#ffcc76', 7);
+    hint = '两路导线已接通，点面板上的合闸开关送电。';
   } else if (part.kind === 'screw') {
     c.fillStyle = '#6d8e78'; c.fillRect(29, 17, 209, 114);
     for (const [i, [x,y]] of [[59,42],[209,42],[59,105],[209,105]].entries()) {
@@ -147,6 +152,16 @@ function fieldGuide(state, part, selected) {
     line([[84,49],[178,94],[165,94]], '#eaf0c8', 4);
     line([[178,94],[173,82]], '#eaf0c8', 4);
     hint = state.repairStep ? '现在点右下角螺丝，压紧对角。' : '点左上角十字螺丝，再点右下角。';
+  } else if (part.kind === 'choice') {
+    // The Array is calibrated with a three-position selector.
+    circle(135, 91, 34, '#6d8e78');
+    for (const angle of [-.76, 0, .76]) {
+      const x = 135 + Math.sin(angle) * 61;
+      const y = 91 - Math.cos(angle) * 61;
+      circle(x, y, 7, angle === 0 ? '#ffcc76' : '#829b80');
+    }
+    line([[135,91],[135,51]], '#28443c', 6);
+    hint = '查看校准旋钮上的三个方向，选择「' + part.steps[0] + '」。';
   } else {
     const pairs = part.steps.map(step => step.split(' → '));
     const next = pairs.find((_,i) => !state.connected.includes(part.steps[i])) ?? pairs[0];

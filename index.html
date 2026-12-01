@@ -18,14 +18,13 @@
         <img src="./assets/rx.svg" alt="" width="45" height="45">
         <div><h1>观测所</h1><p>羽啾 Chu2u</p></div>
       </div>
-      <div class="mission-track" aria-label="十关任务进度"><span>RX–07 <b id="track-title">任务简报</b></span><div id="track" aria-hidden="true"></div></div>
+      <div class="mission-track" aria-label="章节进度"><span>RX–07 <b id="track-title">任务简报</b></span><div id="track" aria-hidden="true"></div></div>
       <nav aria-label="游戏菜单" class="tools">
-        <button id="handoff-open" class="tool campaign-tool" type="button"><b>交信号</b><small id="pending-count">0</small></button>
-        <button id="shop-open" class="equipment-tool tool campaign-tool" type="button" hidden><img src="./assets/station-tools/glasses.webp" alt="" width="56" height="42"><b>商店</b></button>
-        <button id="bag-open" class="equipment-tool tool campaign-tool" type="button"><img src="./assets/station-tools/backpack.webp" alt="" width="56" height="42"><b>补给</b></button>
-        <button id="archive-open" class="equipment-tool tool" type="button"><img src="./assets/station-tools/phone.webp" alt="" width="56" height="42"><b>档案</b><small id="archive-count">0</small></button>
+        <button id="shop-open" aria-haspopup="dialog" class="equipment-tool tool campaign-tool" type="button" hidden><img src="./assets/station-tools/glasses.webp" alt="" width="56" height="42"><b>商店</b></button>
+        <button id="bag-open" aria-haspopup="dialog" class="equipment-tool tool campaign-tool" type="button"><img src="./assets/station-tools/backpack.webp" alt="" width="56" height="42"><b>背包</b></button>
+        <button id="handoff-open" aria-haspopup="dialog" class="equipment-tool tool" type="button"><img src="./assets/station-tools/phone.webp" alt="" width="56" height="42"><b>手机</b><small id="pending-count" hidden>0</small></button>
         <button id="radio-open" class="equipment-tool tool campaign-tool" type="button" aria-controls="side-radio" aria-expanded="false"><img src="./assets/station-tools/radio.webp" alt="" width="56" height="42"><b>副电台</b></button>
-        <button id="settings-open" class="tool" type="button" aria-label="设置"><span aria-hidden="true" data-icon="settings"></span></button>
+        <button id="settings-open" aria-haspopup="dialog" class="tool" type="button" aria-label="设置"><span aria-hidden="true" data-icon="settings"></span></button>
       </nav>
     </header>
 
@@ -56,15 +55,17 @@
 
     <section class="dialogue campaign-dialogue" id="dialogue" aria-label="当前对话" hidden>
       <div class="window-bar dialogue-identity"><b id="speaker-name"></b><small id="speaker-role"></small><span class="dialogue-step" id="dialogue-step"></span><span class="chrome-buttons" aria-hidden="true"><i></i></span></div>
+      <div id="reception-echo" class="reception-echo" hidden></div>
       <figure id="scene-art" class="scene-art" hidden><img id="scene-image" alt=""></figure>
       <div class="dialogue-body">
-        <div class="character-line"><img id="dialogue-portrait" alt="" width="66" height="66"><p id="dialogue-text"></p></div>
-        <div class="dialogue-actions"><div id="dialogue-options" class="dialogue-choices"></div><button class="primary" type="button" id="dialogue-next">继续</button></div>
+        <div class="character-line"><img id="dialogue-portrait" alt="" width="66" height="66"><p id="dialogue-text" tabindex="-1" aria-live="polite"></p></div>
+        <audio id="dialogue-audio" controls preload="none" aria-label="本段电波原声" hidden></audio>
+        <div class="dialogue-actions"><button id="dialogue-audio-skip" class="subtle" type="button" hidden>跳过原声</button><div id="dialogue-options" class="dialogue-choices" role="group" aria-label="对话选项" tabindex="-1"></div><button class="primary" type="button" id="dialogue-next">继续</button></div>
       </div>
     </section>
     <section class="arrival" id="arrival" aria-labelledby="arrival-title" hidden>
       <div class="window-bar"><b>RX–07 / <span>观测所入口</span></b><span class="chrome-buttons" aria-hidden="true"><i></i></span></div>
-      <div><p>羽啾 Chu2u</p><h2 id="arrival-title">地球观测所</h2><p>一般路过宇宙猫，今晚轮到你值班。</p><button class="primary" id="start-shift" type="button">去观测所报到</button></div>
+      <div><p>羽啾 Chu2u</p><h2 id="arrival-title">宇宙波波局</h2><p>一般路过宇宙猫，今晚轮到你值班。</p><div class="title-actions"><button class="primary" id="start-shift" type="button">去观测所报到</button><button class="subtle" id="title-archive" type="button">信号档案</button><button class="subtle" id="title-restart" type="button" hidden>新的一班</button></div></div>
     </section>
     <section class="controls" id="console" aria-label="接收机操作台" tabindex="-1" hidden>
       <div class="window-bar controls-top"><span class="signal-dot"></span><b id="phase-label"></b><span id="phase-status"></span><button class="view-toggle" id="view-button" type="button" aria-label="切换检修视角" title="切换检修视角"><span aria-hidden="true" data-icon="camera"></span></button></div>
@@ -82,8 +83,8 @@
         </div>
         <div id="tune-controls" class="tune-controls" hidden>
           <canvas class="reception-scope" id="reception-scope" width="180" height="76" aria-hidden="true"></canvas>
-          <label class="dial" for="dial"><span id="signal-label"></span><span class="dial-reading" id="dial-reading"></span><input id="dial" type="range" min="0" max="1000" value="470"><span class="visually-hidden">调谐旋钮</span></label>
-          <button id="capture-button" class="primary" type="button">捕获信号</button>
+          <label class="dial" for="dial"><span id="signal-label"></span><span class="dial-reading" id="dial-reading"></span><input id="dial" aria-label="调谐旋钮" aria-describedby="signal-label" type="range" min="0" max="1000" value="470"><span class="visually-hidden">调谐旋钮</span></label>
+          <button id="capture-button" class="primary" type="button" aria-describedby="capture-instructions">按住捕获</button><span id="capture-instructions" class="visually-hidden">使用鼠标、触屏，或按住空格键或 Enter 键。提前松开会停止录音。</span>
         </div>
         <div id="task-actions" class="task-actions"></div>
         <div class="progression"><progress id="work-progress" aria-label="当前操作进度" max="100" value="0"></progress></div>
@@ -99,10 +100,10 @@
         </div>
         <div class="player-data">
           <span class="player-name">一般路过宇宙猫</span>
-          <div class="resource"><label for="water-meter">含水量</label><meter id="water-meter" max="100" value="93"></meter><b id="water-count">93%</b></div>
-          <div class="resource"><label for="san-meter">SAN</label><meter id="san-meter" max="100" value="100"></meter><b id="san-count">100%</b></div>
+          <div class="resource"><label for="water-meter">水分</label><meter id="water-meter" max="100" value="93"></meter><b id="water-count">93%</b></div>
+          <div class="resource"><label for="san-meter">San 值</label><meter id="san-meter" max="100" value="100"></meter><b id="san-count">100%</b></div>
           <div class="resource"><label for="stability-meter">稳定度</label><meter id="stability-meter" max="100" value="72"></meter><b id="stability-count">72%</b></div>
-          <span class="player-status"><span id="warnings">查岗 0 / 3</span></span>
+          <span class="player-status"><span id="warnings">仇恨之书 0 / 3</span></span>
         </div>
       </div>
     </aside>
@@ -131,10 +132,16 @@
           <button type="button" class="subtle" id="radio-music">回音乐台</button>
         </form>
         <button type="button" id="radio-stream" class="subtle radio-stream" aria-pressed="false">直播间模式</button>
-        <p class="radio-help" id="radio-help" role="status">FM 88.0–99.0 播官方歌曲。也可以输入纸条上的数字。</p>
+        <p class="radio-help" id="radio-help" role="status">FM 88.0–99.0 播官方歌曲。也可以直接输入频率。</p>
       </div>
       <audio id="radio-audio" preload="none"></audio>
     </aside>
+    <section id="ending-pv" class="ending-pv" aria-labelledby="pv-title" hidden>
+      <div class="window-bar"><b id="pv-title"></b><span id="pv-step"></span></div>
+      <figure class="pv-frame"><img id="pv-image" alt=""><figcaption id="pv-caption" aria-live="polite"></figcaption></figure>
+      <video id="pv-video" playsinline controls preload="metadata" hidden></video>
+      <div class="pv-actions"><button id="pv-next" type="button" class="subtle">继续</button><button id="pv-skip" type="button" class="primary">跳至结局 CG</button></div>
+    </section>
     <div class="notices" id="notice" role="status" aria-live="polite"></div>
 
     <div id="station-transition" class="station-transition" data-motion="boot" data-state="playing" aria-hidden="true">

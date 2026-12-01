@@ -67,10 +67,6 @@
 .modal-art { width: 100%; height: auto; display: block; margin-block: 8px; border: 1px solid var(--ink); }
 .campaign-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .campaign-gallery .modal-art { margin: 0; }
-.band-form { display: flex; align-items: start; gap: 8px; flex-wrap: wrap; }
-.band-form label, .band-form .repair-feedback { width: 100%; }
-.band-form input { min-width: 0; flex: 1; min-height: 38px; border: 1px solid var(--ink); background: white; padding: 6px; color: var(--ink); }
-
 @media (max-width: 690px) {
   .top { flex-wrap: wrap; row-gap: 4px; }
   .top .tools { margin-left: auto; }
@@ -92,7 +88,6 @@
   .connector-row button, .repair-options[data-kind="screw"] button { min-height: 26px; }
 }
 @media (max-width: 375px) {
-  .top .mission-track { display: none; }
   .top .brand img { width: 25px; height: 25px; }
   .top .brand p { display: none; }
   .top .tools .tool { gap: 2px; }
@@ -186,3 +181,96 @@
   100% { opacity: 1; transform: none; }
 }
 :root[data-reduced="true"] .radio-comic-pop { animation: none; }
+
+.title-actions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+#game[data-highlight~="water"] .resource:has(#water-meter),
+#game[data-highlight~="san"] .resource:has(#san-meter),
+#game[data-highlight~="stability"] .resource:has(#stability-meter),
+#game[data-highlight~="phone"] #handoff-open,
+#game[data-highlight~="shop"] #shop-open,
+#game[data-highlight~="bag"] #bag-open {
+  outline: 2px solid #f9da7b;
+  outline-offset: 2px;
+  background-color: #594b2e;
+  color: #fff4be;
+}
+#game[data-highlight~="capture"] #reception-scope,
+#game[data-highlight~="capture"] #capture-button:enabled,
+#game[data-highlight~="broadcast"] #task-actions .primary {
+  outline: 2px solid #ca9c34;
+  outline-offset: 2px;
+}
+#game[data-highlight~="power"] .bay-tab[data-state="current"],
+#game[data-highlight~="relay"] .bay-tab[data-state="current"],
+#game[data-highlight~="array"] .bay-tab[data-state="current"] {
+  border-color: #9d731d;
+  box-shadow: inset 0 0 0 1px #9d731d;
+}
+#capture-button { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+#capture-button[data-holding="true"] { border-color: #366148; background: #c4dea5; box-shadow: inset 0 0 0 1px #366148; }
+#dialogue-audio { display: block; width: min(100%, 400px); height: 40px; margin-top: 6px; }
+.dialogue-choices button { white-space: normal; }
+.campaign-dialogue[data-audio-only="true"] .character-line { min-height: auto; }
+.campaign-dialogue[data-ending="true"] .scene-art img { max-height: min(42dvh, 385px); }
+
+.ending-pv {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 26px));
+  border: 2px solid var(--ink);
+  background: #151b25;
+  color: #f9f5de;
+  box-shadow: 4px 5px var(--ink);
+}
+.ending-pv .window-bar { display: flex; justify-content: space-between; min-height: 29px; }
+.ending-pv .window-bar b { color: #f3e8be; }
+.ending-pv .pv-frame { margin: 0; overflow: hidden; background: #151b25; }
+.ending-pv .pv-frame img { display: block; width: 100%; max-height: min(38dvh, 330px); object-fit: cover; }
+.ending-pv:has(video:not([hidden])) img { display: none; }
+.ending-pv video { display: block; width: 100%; max-height: 38dvh; }
+.ending-pv:has(video:not([hidden])) .pv-frame { display: none; }
+.ending-pv[data-directed="true"] img { display: none; }
+.pv-frame figcaption { padding: 8px 12px 0; font-size: 13px; }
+.pv-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 10px 10px; }
+.pv-actions button { min-height: 39px; color: var(--ink); }
+#game[data-scene="pv"] :is(.helmet-hud, .mode-indicator, .world-marker, .notices),
+#game[data-scene="result"] .world-marker { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-reduced="true"]) .ending-pv .pv-frame img { animation: pv-pan 2.25s ease-out both; }
+  :root:not([data-reduced="true"]) .ending-pv[data-shot="1"] img { animation-name: pv-pan-second; }
+  :root:not([data-reduced="true"]) .ending-pv[data-shot="2"] img { animation-name: pv-pan-third; }
+}
+@keyframes pv-pan { from { opacity: .45; transform: scale(1.05); } to { opacity: 1; transform: scale(1); } }
+@keyframes pv-pan-second { from { opacity: .35; transform: translateX(-2%) scale(1.04); } to { opacity: 1; transform: none; } }
+@keyframes pv-pan-third { from { opacity: .35; transform: translateY(2%) scale(1.04); } to { opacity: 1; transform: none; } }
+@media (max-width: 690px) {
+  #game .mission-track { display: flex; }
+  .top .mission-track #track { gap: 2px; }
+  .top .mission-track #track i { min-width: 0; }
+  .dialogue-choices { grid-template-columns: minmax(0, 1fr); }
+  .campaign-dialogue[data-ending="true"] .scene-art img { max-height: 29dvh; }
+  #game #capture-button { min-height: 44px; }
+  #objective dl > div { display: grid; gap: 2px; }
+  #objective dt, .helmet-hud .resource label { white-space: nowrap; }
+}
+
+.dialogue-choices .photo-option { display: block; width: 100%; max-height: 90px; object-fit: cover; margin-bottom: 5px; }
+#game:has(#breaker-close) .bay-field-guide { display: none; }
+.choice-effect { display: block; margin-top: 4px; color: #394638; font-size: 11px; font-variant-numeric: tabular-nums; }
+#task-actions button { white-space: normal; }
+
+.reception-echo { position:absolute; inset:5% 4% auto auto; overflow:hidden; height:6.8em; max-width:min(65vw,32em); padding:.55em .85em; border-radius:.7em; background:#192c34e6; color:#f5ffe7; font-size:clamp(10px,1.4vw,15px); pointer-events:none; z-index:2 }
+.reception-echo[hidden] { display:none }
+.reception-echo strong { display:block; background:#192c34; position:relative; z-index:1; color:#bcdea3 }
+.echo-stream { line-height:1.45; animation:receiver-echo-scroll 11.6s linear forwards }
+@keyframes receiver-echo-scroll { to { transform:translateY(calc(-100% + 4.35em)) } }
+@media (prefers-reduced-motion:reduce) { .echo-stream { animation:none } }
+.signal-chorus { margin:1em 0; padding:.6em 1em; border-inline-start:3px solid #92b079 }
+@media (max-width: 690px) and (min-height: 450px) {
+  #game:has(#console:not([hidden]) #tune-controls:not([hidden])) #notice {
+    bottom: calc(var(--console-clearance) + 12.5rem);
+  }
+}
