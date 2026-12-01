@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { bindCharacterFace } from './character-face.mjs';
 import { loadCastModel } from './cast-assets.mjs';
+import { articulate, placeActor } from './story-acting.mjs';
 
 const orbGeometry = new THREE.SphereGeometry(1, 24, 18);
 const frameUnit = new THREE.BoxGeometry(1, 1, 1);
@@ -179,6 +180,65 @@ function makeSpanner(arm) {
   return tool;
 }
 
+function stageHands(role, left, right) {
+  const tall = role === 'chief' || role === 'mentor';
+  function palm(arm) {
+    if (role === 'chief') return group(arm, Math.sign(arm.position.x) * .27, -1.50, .04);
+    return group(arm, Math.sign(arm.position.x) * (tall ? .11 : .045),
+      tall ? -.79 : -.06, tall ? .13 : .12);
+  }
+  const hand = palm(left), penHand = palm(right);
+  // The chief's long bell sleeves cover her hands at rest. Extend a hand
+  // past its actual cuff for the forehead check, and curl the other fingers.
+  const fingers = [];
+  if (role === 'chief') {
+    const skin = material(0xf3ccb9,.78);
+    for (const palm of [hand,penHand]) {
+      const side = Math.sign(palm.position.x);
+      const model = group(palm);
+      ellipsoid(model,skin,0,-.055,.023,.061,.082,.043);
+      pipe(model,skin,.021,[[.033*side,-.094,.043],[.034*side,-.164,.049],[.030*side,-.222,.053]]);
+      ellipsoid(model,skin,.03*side,-.222,.053,.020,.022,.020);
+      for (const [offset, reach] of [[.001,.147],[-.033,.137],[-.052,.120]]) {
+        pipe(model,skin,.016,[[offset*side,-.081,.017],[offset*side,-reach,.032],[offset*side,-reach+.014,.062]]);
+      }
+      pipe(model,skin,.023,[[.040*side,-.039,.028],[.072*side,-.061,.045],[.065*side,-.093,.063]]);
+      model.visible = false;
+      fingers.push(model);
+    }
+  }
+  const book = group(hand);
+  book.name = '值勤手册';
+  const cover = material(0x384e62);
+  box(book,cover,0,0,0,.30,.37,.029);
+  box(book,material(0xf5dfae),0,0,.023,.274,.344,.025);
+  const hinge = group(book,-.15,0,.044);
+  box(hinge,cover,.15,0,0,.30,.37,.018);
+  box(hinge,material(0xe8b865),.15,.075,.011,.15,.032,.009);
+  const pen = group(penHand);
+  mesh(pen,new THREE.CylinderGeometry(.015,.013,.18,8),material(0xdec484),0,.06,0);
+  const cup = group(hand);
+  cup.name = '值班水杯';
+  mesh(cup,new THREE.CylinderGeometry(.102,.080,.19,24),material(0xa6d9d4),0,.07,0);
+  mesh(cup,new THREE.CylinderGeometry(.086,.087,.004,24),material(0x527d8b),0,.167,0);
+  const headphones = group(hand);
+  pipe(headphones,cover,.022,[[-.13,0,0],[-.14,.13,0],[0,.23,0],[.14,.13,0],[.13,0,0]]);
+  for (const sign of [-1,1]) ellipsoid(headphones,cover,.135*sign,0,0,.042,.079,.057);
+  book.visible = pen.visible = cup.visible = headphones.visible = false;
+  return (stand, shot, context, dominant) => {
+    const action = stand?.action;
+    for (const finger of fingers) {
+      const touching = action === 'tap' || action === 'rub-head';
+      finger.visible = touching && finger.parent.parent === dominant;
+    }
+    book.visible = action === 'close-book' || action === 'write' && shot?.props?.includes('hate-book');
+    pen.visible = book.visible && action === 'write';
+    hinge.rotation.y = action === 'close-book' ? -2.32 * (1 - context.phase) : -2.32;
+    cup.visible = action === 'drink' || action === 'offer' && stand.look === 'water-cup';
+    headphones.visible = action === 'remove-headphones';
+  };
+}
+
 function mountPortraitFallback(figure, role, spec) {
   const loader = new THREE.TextureLoader();
   const material = new THREE.SpriteMaterial({ depthWrite: false });
@@ -213,7 +273,8 @@ function mountMember(parent, role) {
   root.name = spec.name;
   shadow(root, role === 'mentor' ? 1.55 : 1.36);
   const figure = group(root, 0, spec.floor, 0);
-  if (role === 'tech') makeWorkbench(root);
+  const bench = role === 'tech' && group(root);
+  if (bench) makeWorkbench(bench);
   const paper = role === 'rookie' && makePaperCat(root, material(0xc5bb7a), true, true);
   if (paper) {
     paper.position.y = .9;
@@ -224,7 +285,7 @@ function mountMember(parent, role) {
   if (droplet) droplet.visible = false;
   const hit = role === 'mentor' ? proxy(root, role, 1.71, 1.19, 2.03, .87)
     : role === 'tech' ? proxy(root, role, 1.555, 1.39, 1.26, 1) : null;
-  let head, leftArm, rightArm, slate, spanner, animateFace;
+  let head, leftArm, rightArm, slate, spanner, animateFace, heldProps;
   loadCastModel(role).then(model => {
     head = model.getObjectByName('Head');
     leftArm = model.getObjectByName('Arm_L');
@@ -237,12 +298,24 @@ function mountMember(parent, role) {
       slate.visible = false;
       leftArm.add(slate);
     }
+    if (leftArm && rightArm) heldProps = stageHands(role, leftArm, rightArm);
   }).catch(error => {
     console.warn('Character model unavailable', role, error);
     animateFace = mountPortraitFallback(figure, role, spec);
   });
 
-  function animate({ pose, time, active, hallucination, collapsed, step }) {
+  let wasDirected = false;
+  function animate({ pose, time, active, hallucination, collapsed, step, directed }) {
+    const stand = directed?.shot.actors[role];
+    if (directed || wasDirected) {
+      figure.position.set(0, spec.floor, 0);
+      figure.rotation.x = figure.rotation.z = 0;
+      if (head) head.rotation.y = 0;
+      if (leftArm) leftArm.rotation.set(0, 0, 0);
+      if (rightArm) rightArm.rotation.set(0, 0, 0);
+    }
+    wasDirected = Boolean(directed);
+    if (bench) bench.visible = !directed;
     animateFace?.(pose, time, active);
     if (role === 'rookie') {
       paper.visible = collapsed;
@@ -278,6 +351,9 @@ function mountMember(parent, role) {
       if (leftArm) leftArm.rotation.set(pose === 'angry' ? -1.6 : relaxed ? -.25 : -.04, 0, pose === 'angry' ? -.46 : -.05);
       if (rightArm) rightArm.rotation.set(relaxed ? -.44 : -.065, 0, relaxed ? -.13 : .045);
     }
+    const dominant = stand && articulate({ figure, head, leftArm, rightArm, slate, spanner, role, stand, ...directed });
+    heldProps?.(stand, directed?.shot, directed?.context, dominant);
+    if (slate && (stand?.action === 'close-book' || stand?.action === 'write' && directed.shot.props?.includes('hate-book'))) slate.visible = false;
   }
   return { root, hit, animate };
 }
@@ -291,12 +367,24 @@ export function createStationCast(parent) {
   const cast = Object.fromEntries(Object.keys(castSpecs).map(role => [role, mountMember(parent, role)]));
   const targetPosition = new THREE.Vector3();
 
-  function update({ actor = null, pose, time, step, mobile, close, station, san, ending, stage }) {
+  function update({ actor = null, pose, time, step, mobile, close, station, san, ending, stage, directed }) {
     const collapse = ending === 'bad';
     const hallucination = station === 'storm' && san <= 33;
     const standbys = actor == null && !close && !ending;
     for (const [role, member] of Object.entries(cast)) {
       const active = actor === role;
+      if (directed) {
+        if (placeActor(member, role, directed.shot, directed.sets, directed.context, step)) {
+          const stand = directed.shot.actors[role];
+          member.animate({ pose: stand.pose ?? (active ? pose : castSpecs[role].still), time, active,
+            hallucination: role === 'mentor' && directed.shot.set === 'magnetic-storm'
+              && (hallucination || directed.shot.fx === 'hallucination'), collapsed: false, step, directed });
+        }
+        continue;
+      }
+      delete member.root.userData.directed;
+      delete member.root.userData.action;
+      delete member.root.userData.pose;
       const inEpilogue = (ending === 'hidden' || ending === 'true' || ending === 'normal') && !collapse && !actor
         && (mobile ? role === 'chief' || role === 'rookie' : role !== 'rookie');
       const onDuty = standbys && (role === 'mentor' || role === 'tech' && stage > 0);

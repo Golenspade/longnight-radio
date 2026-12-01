@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createCat } from './cat.mjs';
 import { createMachine } from './machine.mjs';
 import { createStationCast, makePaperCat, speakerX } from './scene-cast.mjs';
+import { createStoryDirection } from './story-direction.mjs';
 
 const PALETTE = [0xd4da7b, 0xa2d9e5, 0xc6d48e, 0xf3bc9b, 0x91e1cb, 0xc9a5fb, 0x9ddaff, 0xf2b0d1, 0xb7e5a6, 0xffd3a3];
 const TAU = Math.PI * 2;
@@ -157,7 +158,7 @@ function buildSideRadio(scene) {
     context.fillText(next, screen.width / 2, 53, screen.width - 18);
     texture.needsUpdate = true;
   }
-  return { hit, update };
+  return { rig, hit, update };
 }
 
 function buildRoom(scene) {
@@ -420,7 +421,7 @@ function buildRoom(scene) {
     leaf.scale.set(.056, .178, .038);
     leaf.rotation.set(.32 * Math.cos(angle), angle, .40 * Math.sin(angle));
   }
-  return { orbit, satellite, stars, mat, charts, chartMaterial, skyMaterial, grid, alarm, alarmPaint, arc,
+  return { root: room, orbit, satellite, stars, mat, charts, chartMaterial, skyMaterial, grid, alarm, alarmPaint, arc,
     ghosts, ghostPaint, impact, burstPaint, cafe };
 }
 
@@ -458,6 +459,7 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   const castStage = new THREE.Group();
   scene.add(castStage);
   const cast = createStationCast(castStage);
+  const direction = createStoryDirection(scene);
   const alternate = new THREE.Color();
   const lightColor = new THREE.Color();
   const pointer = new THREE.Vector2();
@@ -495,6 +497,7 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   resize();
 
   function pick(event) {
+    if (!room.root.visible) return null;
     const view = canvas.getBoundingClientRect();
     pointer.set((event.clientX - view.left) / view.width * 2 - 1, 1 - (event.clientY - view.top) / view.height * 2);
     ray.setFromCamera(pointer, camera);
@@ -563,6 +566,7 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   canvas.addEventListener('wheel', scroll, { passive: false });
 
   function project(action) {
+    if (!room.root.visible) return null;
     const item = activeBay?.inputs.find(input => input.id === action)?.hit ?? targets[action];
     if (!item || !item.parent.visible || action in cast.targets && !castStage.visible) return null;
     item.getWorldPosition(vector);
@@ -574,7 +578,7 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   function loop(now) {
     frameId = requestAnimationFrame(loop);
     const frame = getFrame();
-    const motion = !frame.reduced && !document.hidden;
+    let motion = !frame.reduced && !document.hidden;
     if (now - lastRender < (motion ? (size.mobile ? 30 : 14) : 66)) return;
     lastRender = now;
     const time = now / 1000;
@@ -582,8 +586,7 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     oldTime = time;
     const tutorial = frame.tutorial >= 0;
     const campaign = frame.station != null;
-    const station = Object.hasOwn(mood, frame.station) ? frame.station : 'normal';
-    const appearance = mood[station];
+    let station = Object.hasOwn(mood, frame.station) ? frame.station : 'normal';
     const san = Number.isFinite(frame.san) ? frame.san : 100;
     const lowSan = THREE.MathUtils.clamp((46 - san) / 46, 0, 1);
     const mobile = size.mobile;
@@ -591,6 +594,17 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     const work = frame.machine.phase === 'repair' && !frame.actor;
     rackAction = work ? 'repair' + frame.machine.currentRepair : null;
     activeBay = work && frame.machine.inspecting ? machine.bays[frame.machine.currentRepair] : null;
+    const controlled = !activeBay && (!work && frame.machine.phase !== 'tune' || Boolean(frame.actor) || Boolean(frame.direction?.ending));
+    const passive = Boolean(frame.direction?.passive);
+    const staging = direction.update(frame, delta, mobile, controlled || passive);
+    const directed = passive ? null : staging;
+    if (directed && !directed.context.motion) motion = false;
+    room.root.visible = machine.group.visible = sideRadio.rig.visible = !directed?.replaceRoom;
+    const set = staging?.shot.set;
+    if (set === 'hall-dim' || set === 'empty-station' || set === 'desiccated') station = 'dark';
+    else if (set === 'magnetic-storm' || set === 'overload') station = 'storm';
+    else if (set) station = 'normal';
+    const appearance = mood[station];
     const opening = !campaign && (frame.tutorial === 0 || frame.tutorial === 3);
     if (opening && wasTutorial && !catEntered) catEntered = now;
     const amount = frame.reduced ? 1 : THREE.MathUtils.smoothstep(Math.max(0, now - catEntered) / 1350, 0, 1);
@@ -626,19 +640,20 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
       );
       desiredAim.set(mobile ? .23 : chase ? .20 : .33, mobile ? (size.height < 645 && tutorial ? 1.65 : 1.04) : chase ? 1.36 : 1.26, -.12);
     }
-    if (motion && !activeBay) {
+    const shotFov = directed ? direction.compose(directed.shot, directed.sets, directed.context, camera.aspect, desired, desiredAim) : null;
+    if (motion && !activeBay && !directed) {
       desired.x += hover.x * .31;
       desired.y -= hover.y * .16;
       const sway = lowSan * .073;
       desiredAim.x += sway * Math.sin(time * 1.51);
       desired.y += sway * .55 * Math.sin(time * .86);
     }
-    const blend = first || frame.reduced ? 1 : 1 - Math.exp(-delta * 4.2);
+    const blend = first || frame.reduced || directed?.snap ? 1 : 1 - Math.exp(-delta * 4.2);
     if (first) cat.group.position.x = catX;
     const mobileWidth = frame.actor ? 1.95 : work ? 3.10 : opening ? 5.0 : tutorial && !chase ? 4.48 : 3.62;
     const distance = desired.distanceTo(desiredAim);
-    const fov = activeBay ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.91, .87 / camera.aspect) / (2 * distance)))
-      : mobile ? THREE.MathUtils.clamp(360 / Math.PI * Math.atan(mobileWidth / (2 * distance * camera.aspect)), 35, 71) : 36;
+    const fov = shotFov ?? (activeBay ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.91, .87 / camera.aspect) / (2 * distance)))
+      : mobile ? THREE.MathUtils.clamp(360 / Math.PI * Math.atan(mobileWidth / (2 * distance * camera.aspect)), 35, 71) : 36);
     camera.fov += (fov - camera.fov) * blend;
     camera.updateProjectionMatrix();
     camera.position.lerp(desired, blend);
@@ -656,10 +671,11 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
       : !tutorial ? 'exit' : opening ? 'talk' : 'listen');
     wasTutorial = tutorial;
 
-    castStage.visible = campaign;
-    if (campaign) {
-      cast.update({ actor: frame.actor, pose: frame.pose, time: motion ? time : 0, step: first || frame.reduced ? 1 : 1 - Math.exp(-delta * 7.4),
-        mobile, close: chase, station, san, ending: frame.ending, stage: frame.machine.stage });
+    castStage.visible = campaign || Boolean(staging);
+    if (castStage.visible) {
+      cast.update({ actor: frame.actor, pose: frame.pose, time: motion && directed?.context.motion !== false ? time : 0,
+        step: first || frame.reduced || directed?.snap ? 1 : 1 - Math.exp(-delta * 7.4),
+        mobile, close: chase, station, san, ending: frame.ending, stage: frame.machine.stage, directed: staging });
     }
     sideRadio.update(mobile, Boolean(frame.radioOn), frame.radioFrequency);
 
@@ -668,7 +684,7 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     const hue = endingHue[frame.ending] ?? (golden ? 0xffcc68 : station === 'storm' ? 0xfa707e : PALETTE[frame.machine.stage]);
     alternate.setHex(hue || PALETTE[0]);
     fill.color.lerp(alternate, blend);
-    const warm = frame.ending === 'hidden';
+    const warm = set === 'ship-galley' || (!directed && frame.ending === 'hidden');
     light.intensity = THREE.MathUtils.lerp(light.intensity, warm ? 2.24 : appearance.light, blend);
     key.intensity = THREE.MathUtils.lerp(key.intensity, warm ? 3.07 : appearance.key, blend);
     key.color.lerp(lightColor.setHex(warm ? 0xffd2a1 : station === 'storm' ? 0xffb5b8 : 0xffe1e9), blend);
@@ -682,8 +698,8 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     room.alarm.visible = station === 'storm' && !frame.ending;
     room.ghosts.visible = room.alarm.visible && lowSan > .23;
     room.ghostPaint.opacity = .19 + lowSan * .36;
-    room.cafe.visible = warm;
-    room.charts.visible = frame.machine.phase === 'story' && [2, 5, 8].includes(frame.machine.stage);
+    room.cafe.visible = warm && !directed;
+    room.charts.visible = !directed && frame.machine.phase === 'story' && [2, 5, 8].includes(frame.machine.stage);
     if (room.charts.visible) {
       room.chartMaterial.color.copy(alternate);
       room.charts.rotation.set(.35, motion ? time * .36 : .2, frame.machine.stage * .15);
@@ -709,6 +725,12 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     } else {
       room.arc.rotation.z = 0;
       room.alarmPaint.opacity = .93;
+      if (directed) {
+        room.orbit.rotation.set(0, 0, 0);
+        room.satellite.position.set(.59, 0, 0);
+        room.stars.rotation.y = 0;
+        room.mat.material.opacity = .2;
+      }
     }
     machine.update(frame.machine, motion ? time : 0, delta, { station, san, golden });
     renderer.render(scene, camera);
@@ -727,5 +749,5 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
     frameId = requestAnimationFrame(loop);
   });
   frameId = requestAnimationFrame(loop);
-  return { renderer, camera, scene, targets, project, dispose: () => { observer.disconnect(); cancelAnimationFrame(frameId); renderer.dispose(); } };
+  return { renderer, camera, scene, targets, project, dispose: () => { observer.disconnect(); cancelAnimationFrame(frameId); direction.dispose(); renderer.dispose(); } };
 }
