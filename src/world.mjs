@@ -578,6 +578,12 @@ export function createWorld({ canvas, getFrame, onAction, onTurn, onProjected, o
   function loop(now) {
     frameId = requestAnimationFrame(loop);
     const frame = getFrame();
+    // A playing full-frame movie owns the screen. In particular the galley
+    // must not upload its models or draw a second scene under the decoder.
+    if (frame.cinemaPlaying) {
+      oldTime = now / 1000;
+      return;
+    }
     let motion = !frame.reduced && !document.hidden;
     if (now - lastRender < (motion ? (size.mobile ? 30 : 14) : 66)) return;
     lastRender = now;

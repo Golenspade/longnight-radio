@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { bindCatFace } from './cat-face.mjs';
 import { loadCastModel } from './cast-assets.mjs';
 
-export function mountPlayerPortrait(canvas, { getPose, getHat = () => null, reduced }) {
+export function mountPlayerPortrait(canvas, { getPose, getHat = () => null, reduced, suspended = () => false }) {
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true, preserveDrawingBuffer: true });
   if (!context) return;
 
@@ -103,7 +103,7 @@ export function mountPlayerPortrait(canvas, { getPose, getHat = () => null, redu
 
   function draw(now) {
     requestAnimationFrame(draw);
-    if (lost || document.hidden || now - lastDraw < 24) return;
+    if (lost || document.hidden || now - lastDraw < 24 || suspended()) return;
     const hat = getHat();
     if (requestedHat !== hat) updateHat(hat);
     const nextPose = getPose();
