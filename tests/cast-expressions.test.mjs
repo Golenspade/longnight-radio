@@ -97,3 +97,23 @@ test('the exported coat positions its print independently of the woven grain', (
     assert.ok(Object.hasOwn(attributes, `TEXCOORD_${grain.texCoord ?? 0}`));
   }
 });
+
+test('the chief keeps expression velocity through repeat draws and interrupted transitions', () => {
+  const dictionary = { Gap: 0, CloseL: 1, GazeX: 2, Smile: 3, Round: 4, Press: 5 };
+  const surface = { morphTargetDictionary: dictionary, morphTargetInfluences: Array(6).fill(0) };
+  const face = bindChiefFace({ traverse: visit => visit(surface) });
+  const sample = (pose, time) => { face(pose, time); return [...surface.morphTargetInfluences]; };
+  sample('normal', 1);
+  const start = sample('panic', 1 + 1 / 60);
+  const repeated = sample('panic', 1 + 1 / 60);
+  assert.deepEqual(start, repeated);
+  assert.deepEqual(start, sample('panic', 1.009));
+  const middle = sample('panic', 1.09);
+  const interrupted = sample('satisfied', 1.09);
+  assert.deepEqual(middle, interrupted);
+  const after = sample('satisfied', 1.10);
+  assert.ok(after.every((w, i) => Math.abs(w - middle[i]) < .18));
+  const end = sample('panic', 0);
+  assert.ok(start[0] < middle[0] && middle[0] < end[0]);
+  assert.deepEqual(sample('normal', 0), Array(6).fill(0));
+});

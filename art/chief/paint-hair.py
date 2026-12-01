@@ -7,14 +7,14 @@ from PIL import Image
 
 # Each strip contains a root, an illuminated plane and a tip in sRGB.
 PIGMENTS = [
-    ((153, 147, 168), (219, 217, 232), (162, 157, 178)),  # scalp
-    ((198, 194, 210), (243, 241, 247), (203, 197, 217)),  # ivory fringe
-    ((172, 166, 189), (233, 231, 241), (182, 177, 199)),  # face frame
-    ((145, 140, 162), (215, 213, 229), (167, 161, 184)),  # rear
-    ((119, 115, 138), (181, 178, 200), (141, 135, 160)),  # undercut
-    ((185, 181, 198), (241, 239, 248), (191, 185, 207)),  # raised crest
-    ((157, 153, 176), (224, 223, 236), (170, 164, 188)),  # fine strands
-    ((127, 123, 146), (200, 196, 218), (153, 147, 169)),  # underside
+    ((161, 149, 147), (226, 216, 210), (166, 154, 152)),
+    ((217, 205, 200), (248, 238, 230), (200, 185, 184)),
+    ((193, 177, 176), (234, 224, 218), (177, 163, 162)),
+    ((163, 152, 153), (218, 208, 205), (161, 149, 150)),
+    ((116, 108, 113), (168, 158, 157), (131, 122, 127)),
+    ((204, 191, 191), (250, 241, 237), (197, 179, 179)),
+    ((174, 161, 160), (228, 218, 213), (166, 151, 150)),
+    ((133, 122, 126), (191, 180, 181), (144, 132, 135)),
 ]
 W, H = 128, 640
 u, t = np.meshgrid(np.linspace(-1, 1, W), np.linspace(0, 1, H))
@@ -43,9 +43,18 @@ for index, (root, mid, tip) in enumerate(PIGMENTS):
         * np.exp(-(((flow - 0.43 - 0.08 * np.sin(np.pi * t)) / 0.10) ** 2))
         * np.sin(np.pi * t) ** 0.8
     )
-    along = shine - shade
+    # Painted broad planes and tapered edge ink keep each lock readable at HUD scale.
+    broad = (1 + np.tanh(15 * (flow - 0.54 + 0.11 * np.sin(t * 4.2)))) / 2
+    edge = np.exp(-(((np.abs(u) - 0.968) / 0.035) ** 2))
+    web = 0.32 + 0.68 * np.sin(np.pi * t) ** 0.55
+    along = (
+        shine * 0.73
+        - shade * 0.62
+        - 13 * broad * web
+        - (31 if index in [1, 2, 6] else 17) * edge * web
+    )
     # Handful of broad separation lines and short bleached fibres in each section.
-    for k in range(14):
+    for k in range(7):
         center = rng.uniform(-0.96, 0.96)
         drift = (
             rng.uniform(-0.07, 0.07) * np.sin((2 + rng.random() * 3) * t + k) * (1 - t)

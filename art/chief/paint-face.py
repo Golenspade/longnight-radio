@@ -23,3 +23,27 @@ drawing = cairosvg.svg2png(
     bytestring=ElementTree.tostring(face), output_width=1024, output_height=1024
 )
 Image.open(BytesIO(drawing)).convert("RGB").save(folder / "face.png", optimize=True)
+
+
+def export_layer(name, group_ids, skin=False):
+    from copy import deepcopy
+
+    sheet = deepcopy(face)
+    group = sheet.find(".//{http://www.w3.org/2000/svg}g[@id='eye']")
+    for element in list(group):
+        if element.get("id") not in group_ids:
+            group.remove(element)
+    if not skin:
+        for element in list(sheet):
+            if element.tag.rsplit("}", 1)[-1] not in ("defs", "use"):
+                sheet.remove(element)
+    png = cairosvg.svg2png(
+        bytestring=ElementTree.tostring(sheet), output_width=1024, output_height=1024
+    )
+    im = Image.open(BytesIO(png))
+    im.convert("RGB" if skin else "RGBA").save(folder / name, optimize=True)
+
+
+export_layer("face-skin.png", {"cheek-paint"}, skin=True)
+export_layer("face-lashes.png", {"upper-lash", "lower-lash"})
+export_layer("face-brows.png", {"brow"})

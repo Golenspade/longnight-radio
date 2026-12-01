@@ -1,4 +1,4 @@
-"""Render the 36 transparent dialogue portraits from the shipped facial rig.
+"""Render the transparent dialogue portraits from the shipped facial rig.
 
 blender -b -P art/chief/render-portraits.py -- chief.glb src/chief-expression-presets.json OUTPUT_DIR [POSE ...]
 """
@@ -30,7 +30,7 @@ bpy.context.collection.objects.link(camera)
 camera.location = (0.11, -5.2, 2.76)
 camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
 camera_data.type = "ORTHO"
-camera_data.ortho_scale = 1.065
+camera_data.ortho_scale = 1.035
 scene.camera = camera
 
 for name, loc, power, size, tint in [
@@ -44,31 +44,22 @@ for name, loc, power, size, tint in [
     bpy.context.collection.objects.link(ob)
     ob.location = loc
     ob.rotation_euler = (target - ob.location).to_track_quat("-Z", "Y").to_euler()
-scene.render.engine = "CYCLES"
-devices = bpy.context.preferences.addons["cycles"].preferences
-for backend in ("OPTIX", "CUDA"):
-    try:
-        devices.compute_device_type = backend
-        devices.get_devices()
-        selected = [d for d in devices.devices if d.type == backend]
-    except (TypeError, RuntimeError):
-        continue
-    if selected:
-        for d in devices.devices:
-            d.use = d in selected
-        scene.cycles.device = "GPU"
-        break
-scene.cycles.samples = 32
-scene.cycles.use_denoising = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from live_studio import illustrated_materials
+
+illustrated_materials()
+try:
+    scene.render.engine = "BLENDER_EEVEE"
+except TypeError:
+    scene.render.engine = "BLENDER_EEVEE_NEXT"
 scene.render.film_transparent = True
 scene.render.resolution_percentage = 100
 scene.render.resolution_x = scene.render.resolution_y = 512
 scene.render.image_settings.file_format = "WEBP"
 scene.render.image_settings.color_mode = "RGBA"
 scene.render.image_settings.quality = 97
-scene.view_settings.view_transform = "Khronos PBR Neutral"
-scene.view_settings.exposure = -0.58
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+scene.view_settings.view_transform = "Standard"
+scene.view_settings.exposure = 0
 from facial_rig import apply_expression
 
 for id in args[3:] or presets:

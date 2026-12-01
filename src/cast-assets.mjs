@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shadeChief } from './chief-shading.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const loader = new GLTFLoader();
@@ -12,6 +13,7 @@ export async function loadCastModel(role, directory = new URL('./assets/cast/', 
     templates.set(url, loader.loadAsync(url).then(({ scene }) => {
       scene.name = `cast-model-${role}`;
       scene.userData.castRole = role;
+      if (role === 'chief') shadeChief(scene);
       scene.traverse(node => {
         if (node.material?.name === 'Clear pressure helmet') {
           const mat = node.material;

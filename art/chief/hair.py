@@ -1,6 +1,7 @@
 """Scalp, undercut and overlapping swept sections of Chu2u's silver bob."""
 
-from math import cos, pi, sin
+from itertools import pairwise
+from math import cos, pi, sin, sqrt
 from pathlib import Path
 
 import bpy
@@ -11,13 +12,39 @@ def make_hair(head, source, curve, world):
     material = bpy.data.materials.new("Pearl silver • longitudinal silk")
     material.use_nodes = True
     shader = material.node_tree.nodes.get("Principled BSDF")
-    shader.inputs["Roughness"].default_value = 0.50
-    shader.inputs["Specular IOR Level"].default_value = 0.29
+    shader.inputs["Roughness"].default_value = 0.70
+    shader.inputs["Specular IOR Level"].default_value = 0.17
     texture = material.node_tree.nodes.new("ShaderNodeTexImage")
     texture.image = bpy.data.images.load(str(Path(source) / "hair-flow.png"))
     texture.image.pack()
     material.node_tree.links.new(texture.outputs["Color"], shader.inputs["Base Color"])
+    material.node_tree.links.new(
+        texture.outputs["Color"], shader.inputs["Emission Color"]
+    )
+    shader.inputs["Emission Strength"].default_value = 0.20
     points, faces, paint = [], [], []
+
+    ink_vertices, ink_faces, ink_tones = [], [], []
+
+    def pen(path, width, color, end=1.0, start=0.0):
+        first = len(ink_vertices)
+        steps = 42
+        for i in range(steps + 1):
+            q = i / steps
+            t = start + (end - start) * q
+            pt = Vector(path(t))
+            along = Vector(path(min(1, t + 0.002))) - Vector(path(max(0, t - 0.002)))
+            across = Vector((along[1], -along[0], 0)).normalized()
+            r = width * max(0.025, sin(pi * q) ** 0.40)
+            for direction in (-1, 1):
+                p = pt + across * (direction * r)
+                if p.y > 28:
+                    p.y += 4.5 * max(0.0, min(1.0, (133 - p.y) / 96)) ** 2
+                ink_vertices.append(world(p) - head.pivot)
+                ink_tones.append(color)
+            if i:
+                j = first + 2 * i
+                ink_faces.append((j - 2, j - 1, j + 1, j))
 
     def panels(path, widthwise, sample, palette, inward=False):
         start = len(points)
@@ -26,7 +53,12 @@ def make_hair(head, source, curve, world):
             for j in range(widthwise + 1):
                 u = j / widthwise
                 pos, fiber = sample(t, u)
-                points.append(world(pos) - head.pivot)
+                px, py, pd = pos
+                # The broadcast bob has a compact crown and long tapered side curtains.
+                crown = max(0.0, min(1.0, (133 - py) / 96))
+                if py > 28:
+                    py += 4.5 * crown * crown
+                points.append(world((px, py, pd)) - head.pivot)
                 # Inset within each strip so the darker adjacent underside cannot bleed.
                 paint.append(((palette + 0.025 + 0.95 * fiber) / 8, 0.989 - 0.978 * t))
         row = widthwise + 1
@@ -63,6 +95,38 @@ def make_hair(head, source, curve, world):
             shape = -0.055 * lentil if inner else fold
             return center + side * (w * s) + front * (w * shape), u
 
+        if not slender and pigment in (1, 2, 5, 6):
+            # An articulated fine contour hugs just one lip of each large lock.
+            # The wide inside edge has a second warm-grey cast shadow.
+            left = 0.014 if outward < 0 else 0.986
+            right = 0.976 if outward < 0 else 0.024
+
+            def tracing(t, u):
+                n = min(sections - 1, int(t * sections))
+                f = t * sections - n
+                pa, _ = sheet(n / sections, u)
+                pb, _ = sheet((n + 1) / sections, u)
+                p = pa.lerp(pb, f)
+                p.z += 0.60
+                return p
+
+            pen(
+                lambda t: tracing(t, left),
+                0.47 if pigment in (1, 2) else 0.31,
+                (0.19, 0.145, 0.133, 1),
+                start=0.08,
+            )
+            if pigment in (1, 2):
+                pen(
+                    lambda t: tracing(t, right), 0.32, (0.39, 0.32, 0.29, 1), start=0.41
+                )
+                pen(
+                    lambda t: tracing(t, 0.22 if outward < 0 else 0.78),
+                    0.21,
+                    (0.48, 0.41, 0.38, 1),
+                    start=0.13,
+                    end=0.82,
+                )
         columns = 5 if slender else 12
         panels(sections, columns, sheet, pigment)
         panels(sections, 4, lambda t, u: sheet(t, u, True), 7, inward=True)
@@ -188,11 +252,11 @@ def make_hair(head, source, curve, world):
                 (30, 42, 27, 7),
                 (51, 66, 41, 13),
                 (64, 109, 48, 13),
-                (65, 154, 47, 13),
-                (57, 190, 45, 12),
-                (48, 212, 43, 9),
-                (39, 219 if sign < 0 else 241, 40, 4),
-                (29 if sign < 0 else 39, 216 if sign < 0 else 255, 36, 0.09),
+                (65.5, 154, 49, 14.7),
+                (57, 190, 46.5, 13.8),
+                (47, 212, 44.5, 10.5),
+                (36 if sign < 0 else 39, 216 if sign < 0 else 244, 41.5, 4.8),
+                (25 if sign < 0 else 40.8, 210 if sign < 0 else 260, 36.5, 0.055),
             ],
             2,
             direction=sign * 0.48,
@@ -279,80 +343,160 @@ def make_hair(head, source, curve, world):
 
     # The bangs split asymmetrically. Keep open triangles above the lashes.
     # Design coordinates here are absolute, to keep the crossover between eyes.
-    fringe = [
-        (
-            2,
-            -0.21,
-            [
-                (261, 53, 28, 2),
-                (247, 66, 44, 9),
-                (235, 95, 56, 13),
-                (230, 121, 57, 9),
-                (232, 139, 55, 3),
-                (235, 147, 52, 0.09),
-            ],
-        ),
-        (
-            1,
-            -0.12,
-            [
-                (268, 50, 30, 3),
-                (255, 67, 53, 12),
-                (245, 95, 64, 12),
-                (244, 118, 64, 8),
-                (248, 132, 61, 4),
-                (253, 140, 59, 0.09),
-            ],
-        ),
-        (
-            2,
-            0.19,
-            [
-                (282, 52, 31, 2),
-                (299, 69, 49, 11),
-                (310, 97, 58, 12),
-                (315, 124, 58, 7),
-                (318, 145, 51, 0.12),
-            ],
-        ),
-        (
-            1,
-            0.11,
-            [
-                (278, 50, 30, 2),
-                (288, 65, 53, 12),
-                (298, 94, 64, 13),
-                (303, 119, 63, 10),
-                (302, 135, 61, 5),
-                (298, 142, 58, 0.10),
-            ],
-        ),
-        (
-            2,
-            0,
-            [
-                (275, 48, 30, 2),
-                (279, 68, 53, 9),
-                (285, 99, 61, 8),
-                (287, 123, 62, 6),
-                (292, 140, 59, 0.10),
-            ],
-        ),
-        (
-            1,
-            -0.08,
-            [
-                (272, 48, 31, 2),
-                (262, 70, 59, 13),
-                (260, 98, 68, 15),
-                (265, 124, 69, 12),
-                (276, 146, 67, 7),
-                (291, 161, 60, 0.10),
-            ],
-        ),
+    # The fringe reads as a continuous curtain in the broadcast rig: the
+    # major sweeps share their root, splitting into narrow angular ends.
+    bounds = [
+        (-61, 153),
+        (-55, 151),
+        (-50, 143),
+        (-46, 131),
+        (-44, 127),
+        (-42, 138),
+        (-39, 145),
+        (-37, 136),
+        (-35, 130),
+        (-32, 134),
+        (-30, 127),
+        (-26, 124),
+        (-23, 128),
+        (-20, 135),
+        (-15, 142),
+        (-10, 147),
+        (-7, 149),
+        (-4, 146),
+        (-1, 143),
+        (3, 139),
+        (7, 139),
+        (10, 141),
+        (12, 141),
+        (15, 135),
+        (18, 139),
+        (22, 141),
+        (25, 140),
+        (29, 138),
+        (34, 132),
+        (37, 127),
+        (40, 132),
+        (42, 142),
+        (45, 144),
+        (48, 139),
+        (52, 145),
+        (57, 149),
+        (61, 155),
     ]
-    for pigment, normal, path in fringe:
-        ribbon(path, normal, pigment, roll=0.10)
+
+    def hem(x):
+        for (a, h), (b, k) in pairwise(bounds):
+            if x <= b:
+                return h + (k - h) * (x - a) / (b - a)
+        return bounds[-1][1]
+
+    def curtain(t, sx):
+        spread = 0.17 + 0.83 * sin(t * pi / 2)
+        x = sx * spread + 1.3 * (1 - t) * sin(sx * 0.09)
+        top = 46.5 - 4 * sin(abs(sx) * 0.078)
+        # The centre fringe veils the inner brows and breaks into asymmetric
+        # points, leaving a small wedge above each outer brow.
+        dip = 4.8 * max(0, 1 - abs(sx - 5) / 35)
+        y = top + (hem(sx) + dip - top) * t
+        depth = 26 + (65 * sqrt(max(0.25, 1 - (x / 86) ** 2)) - 26) * sin(pi * t * 0.54)
+        cap = -9 + 74 * sqrt(max(0.0, 1 - (x / 85) ** 2 - ((y - 125) / 85) ** 2))
+        depth = max(depth, cap + 2.8) + 5.8 * sin(pi * t) ** 0.88
+        depth += 0.8 * sin(sx * 0.19 + t * 0.65) * t**0.9
+        return Vector((276 + x, y, depth))
+
+    groups = [
+        (-61, -46, 2),
+        (-46, -34, 1),
+        (-34, -20, 2),
+        (-20, 0, 1),
+        (0, 16, 1),
+        (16, 38, 2),
+        (38, 61, 1),
+    ]
+    for lo, hi, tone in groups:
+
+        def sample(t, u, lo=lo, hi=hi):
+            return curtain(t, lo + (hi - lo) * u), u
+
+        panels(52, 24, sample, tone)
+    for x, start, end, radius in [
+        (-48, 0.20, 0.98, 0.31),
+        (-40, 0.36, 1, 0.55),
+        (-31, 0.21, 0.95, 0.29),
+        (-25, 0.57, 1, 0.28),
+        (8, 0.10, 0.99, 0.31),
+        (14, 0.40, 1, 0.38),
+        (30, 0.29, 0.96, 0.41),
+        (39, 0.17, 1, 0.52),
+        (52, 0.48, 0.95, 0.37),
+    ]:
+
+        def traced(t, x=x):
+            p = curtain(t, x + 0.9 * sin(pi * t))
+            p.z += 0.63
+            return p
+
+        pen(traced, radius, (0.24, 0.18, 0.16, 1), start=start, end=end)
+    ribbon(
+        [
+            (268, 48, 35, 1),
+            (256.2, 68, 59.5, 9.2),
+            (257.7, 98, 74.8, 10.5),
+            (263, 122, 73.7, 8.9),
+            (272, 141, 69, 6.4),
+            (286.5, 162.8, 62, 0.035),
+        ],
+        -0.08,
+        1,
+        roll=-0.11,
+    )
+    # A pair of fine front sweeps follows the parting, one across the
+    # glabella and one ending above the outer eyebrow.
+    ribbon(
+        [
+            (250, 69, 51, 0.35),
+            (252, 92, 70, 1.6),
+            (258, 115, 77, 2.2),
+            (264, 137, 72, 1.8),
+            (271, 149, 68, 0.82),
+            (280, 158, 64, 0.035),
+        ],
+        -0.12,
+        6,
+        roll=-0.06,
+        slender=True,
+    )
+    ribbon(
+        [
+            (239, 81, 37, 0.20),
+            (237, 100, 60, 1.2),
+            (237, 123, 65, 1.8),
+            (242, 140, 61, 0.9),
+            (247, 147.8, 57, 0.035),
+        ],
+        -0.24,
+        6,
+        roll=0.05,
+        slender=True,
+    )
+    for sign in (-1, 1):
+        for k, delta in enumerate((0, 5.3, -4.4)):
+            w = 1.15 if k == 0 else 0.82
+            path = [
+                (276 + sign * 63, 118 + delta, 47, 0.19),
+                (276 + sign * 60.8, 145 + delta, 50, w),
+                (276 + sign * (53.5 + k), 166 + delta, 52, 1.7 * w),
+                (276 + sign * (47.5 + k), 176.7 + delta, 52.5, 1.0 * w),
+                (276 + sign * (35.5 + k * 2), 187 + delta, 49.5, 0.03),
+            ]
+            ribbon(path, sign * 0.48, 6, roll=sign * 0.09, slender=True)
+
+            def cheek_line(t, path=path, sign=sign):
+                x, y, d, w = curve(path, t)
+                return (x + sign * w * 0.62, y, d + 0.34)
+
+            pen(cheek_line, 0.26, (0.25, 0.19, 0.18, 1), start=0.37)
 
     # The high loop crosses the fringe diagonally in the official drawing.
     ribbon(
@@ -370,6 +514,23 @@ def make_hair(head, source, curve, world):
         5,
         roll=-0.28,
     )
+
+    ink = bpy.data.materials.new("Warm grey ink • hair edges")
+    ink.use_nodes = True
+    shader = ink.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Roughness"].default_value = 0.9
+    colors = ink.node_tree.nodes.new("ShaderNodeVertexColor")
+    colors.layer_name = "Pigment"
+    ink.node_tree.links.new(colors.outputs["Color"], shader.inputs["Base Color"])
+    mesh = bpy.data.meshes.new("Hair contour strokes")
+    mesh.from_pydata(ink_vertices, [], ink_faces)
+    mesh.materials.append(ink)
+    col = mesh.color_attributes.new(name="Pigment", type="BYTE_COLOR", domain="POINT")
+    for point, color in zip(col.data, ink_tones):
+        point.color = color
+    obj = bpy.data.objects.new("Warm grey contour strokes", mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.parent = head.node
 
     mesh = bpy.data.meshes.new("Silver bob • layered sections")
     mesh.from_pydata(points, [], faces)

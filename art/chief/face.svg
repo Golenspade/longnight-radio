@@ -1,26 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="188 38 176 188" width="704" height="752">
 <defs>
-  <linearGradient id="skin" x2=".08" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#e8bfbf"/><stop offset=".49" stop-color="#ffeadf"/><stop offset=".76" stop-color="#fff4e8"/><stop offset="1" stop-color="#f5d9cd"/></linearGradient>
-  <radialGradient id="blush"><stop stop-color="#f4b4b1" stop-opacity=".61"/><stop offset="1" stop-color="#f4b4b1" stop-opacity="0"/></radialGradient>
-  <linearGradient id="sclera" x2="0" y2="1"><stop stop-color="#d7bfcc"/><stop offset=".55" stop-color="#f7eff0"/><stop offset="1" stop-color="#fff8ee"/></linearGradient>
-  <clipPath id="socket"><path d="M226 154Q234 144 245 146Q255 146 261.8 155Q257.6 168 245 170.5Q233.8 171 229 164Z"/></clipPath>
+  <linearGradient id="skin" x1="0" x2=".12" y1="0" y2="1"><stop stop-color="#e1b7ad"/><stop offset=".45" stop-color="#fbd9c8"/><stop offset=".73" stop-color="#ffe3cf"/><stop offset="1" stop-color="#f2c4b5"/></linearGradient>
+  <radialGradient id="blush"><stop stop-color="#ed9e8a" stop-opacity=".63"/><stop offset=".48" stop-color="#ffbba9" stop-opacity=".34"/><stop offset="1" stop-color="#f9baaa" stop-opacity="0"/></radialGradient>
+  <radialGradient id="nose"><stop stop-color="#efa88f" stop-opacity=".48"/><stop offset="1" stop-color="#f6b59b" stop-opacity="0"/></radialGradient>
+  <linearGradient id="sclera" x2="0" y2="1"><stop stop-color="#c3a4ad"/><stop offset=".37" stop-color="#f8eae5"/><stop offset="1" stop-color="#fff4ea"/></linearGradient>
+  <linearGradient id="lash-tone" x2="0" y2="1"><stop stop-color="#6e5855"/><stop offset=".48" stop-color="#3c3339"/><stop offset="1" stop-color="#292332"/></linearGradient>
+  <linearGradient id="lash-wing" x2="1" y2=".1"><stop stop-color="#8c7166"/><stop offset=".48" stop-color="#40363b"/><stop offset="1" stop-color="#65534f"/></linearGradient>
+  <clipPath id="socket"><path d="M225.7 155Q232.4 144.2 245.8 145.1Q256.7 145.3 262.6 153.1Q260.8 159.4 259.5 163.7Q251.2 169.7 239.8 168Q229.4 167.7 227.5 163.2Z"/></clipPath>
   <g id="eye">
-    <path d="M225 146 Q242 134 259 146 Q244 139 225 148Z" fill="#d9b6b5"/>
     <g clip-path="url(#socket)">
-      <rect x="223" y="140" width="42" height="35" fill="url(#sclera)"/>
+      <rect x="222" y="139" width="43" height="34" fill="url(#sclera)"/>
       <image id="iris-art" x="233.8" y="140.6" width="24.4" height="30.8" xlink:href="iris.svg"/>
     </g>
-    <path d="M224 149L228.2 151.4Q235 143 246 144.1Q256 144.8 262.5 154.7Q252 148 245.8 148.3Q235 147.8 229 156.7L227.5 163Q225.4 158.3 226 155L221.8 151.3L226.2 152.9Z" fill="#3a303d"/>
-    <path d="M226.9 152.5L223.4 146.6L228.8 150.8M229.4 149.2l-1.5-4.1 3.7 3.2" fill="#4c3a47"/>
-    <path d="M232 166.7Q238 171 245.6 170.2Q240.3 172 234.7 170.4Z" fill="#906c75"/>
-    <path d="M227 131Q237 122.5 252 128.3Q239 127.2 228.4 133.3" fill="#a9989d"/>
-    <ellipse cx="232" cy="177" rx="18" ry="7.2" fill="url(#blush)"/>
-    <path d="M231 175l-1.4 2.1m5-2.2-1.5 2.5m5.2-2.2-1.3 1.8" stroke="#e7b9b3" stroke-width=".6"/>
+    <g id="upper-lash">
+      <path d="M225.6 149Q238.8 137.8 256 145.2Q246.2 139.7 233.6 145.3Q228.5 147.2 225.6 150.5Z" fill="#d8aaa2" opacity=".78"/>
+      <path d="M222.6 149.6Q226 150.8 228.8 149.3Q239.6 138.8 252.3 143.6Q259.4 145.9 263.1 153.6Q258.4 149.5 252.3 148.3Q238.9 144.3 230.1 153.2Q227.3 155.6 226.5 160.1Q224.4 156.7 225 154.4Q223.2 152.4 222.6 149.6Z" fill="url(#lash-tone)"/>
+      <path d="M223.4 145.9Q226.9 147.1 232 145.9L236.5 143.3Q233.8 142.3 231.1 143.2L225.5 143.6L226.4 145.8Z" fill="url(#lash-wing)"/>
+      <path d="M224.2 151.9Q222.1 149.5 221.9 148.2Q225.7 150.1 228.9 148.3L232.5 147Q227.5 149.8 225.7 154Z" fill="#44373b"/>
+      <path d="M226.2 153.5Q232.6 145.8 241.7 145.5Q235 146.5 230.5 151Z" fill="#765a69" opacity=".65"/>
+    </g>
+    <g id="lower-lash">
+      <path d="M230.5 165.1Q241.5 170.4 254.4 165.7Q248.7 169.3 241.1 168.9Q235.2 168.9 230.5 166.1Z" fill="#be9e9c"/>
+      <path d="M239.3 168.1Q239.5 166.9 240.1 167.1Q241.1 167.5 240.8 168.9L240.2 169.6Z M245.3 168.3Q245.4 166.8 246 166.6Q247.1 166.8 247.1 168.2L246.1 169.3Z" fill="#755952"/>
+    </g>
+    <g id="brow"><path d="M226.7 133.1Q237.8 126.5 252.2 130.7Q240 128.3 229.5 133.7Q227.8 134.1 226.7 134.2Z" fill="#a98c82"/><path d="M227.2 133.3Q237.4 128.3 248 130.1" fill="none" stroke="#c3a297" stroke-width=".54"/></g>
+    <g id="cheek-paint"><ellipse cx="237.1" cy="175.7" rx="19.5" ry="10.3" fill="url(#blush)"/><path d="m230 175.4-1.1 1.6m5-1.8-1.1 1.6m4.1-2-1.1 1.65" opacity=".38" stroke="#e8ad9a" stroke-width=".48"/></g>
   </g>
 </defs>
 <rect x="188" y="38" width="176" height="188" fill="url(#skin)"/>
 <use xlink:href="#eye"/><use xlink:href="#eye" transform="translate(552 0) scale(-1 1)"/>
-<ellipse cx="276" cy="176.5" rx="5" ry="4" fill="url(#blush)"/>
-<path d="M274.5 179.1q1.9 1.4 3.1-.2" stroke="#d7aaa0" stroke-width=".8" fill="none"/>
-<path d="M273 175.5q1.5-1.8 3.2-1.4" stroke="#fff4e4" stroke-width="1.3" fill="none"/>
+<ellipse cx="276" cy="176.2" rx="5.05" ry="5.1" fill="url(#nose)"/>
+<path d="M275.7 177.5q.9.6.42 2.2" stroke="#aa786d" stroke-linecap="round" stroke-width=".84" fill="none"/>
+<path d="M274.4 174.9q.8-.8 2-.8" stroke="#ffedde" opacity=".7" stroke-linecap="round" stroke-width=".75" fill="none"/>
 </svg>

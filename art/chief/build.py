@@ -271,21 +271,51 @@ def head_and_hair(head, source):
         (72, 276, -7, 51, 44),
         (108, 276, -4, 72, 56),
         (138, 276, -3, 74, 59),
-        (157, 276, -2, 67, 58),
-        (178, 276, 0, 56.5, 54),
-        (196, 276, 3, 39, 44),
-        (211, 276, 10, 17, 26),
-        (217, 276, 15, 0.3, 0.4),
+        (157, 276, -2.0, 67.0, 57.0),
+        (177.3, 276, -0.2, 57.4, 53.6),
+        (192.5, 276, 2, 44.2, 46.5),
+        (204.3, 276, 7.4, 27.3, 34.8),
+        (210.1, 276, 11.9, 15.3, 20.7),
+        (212.4, 276, 14.0, 7.0, 10.7),
+        (213.0, 276, 15.4, 0.3, 0.4),
     ]
 
     def shape(x, y, d, t, a):
         front = max(0, cos(a))
-        nose = 3.8 * exp(-(((x - 276) / 6.7) ** 2) - ((y - 175) / 7) ** 2)
-        bridge = 1.6 * exp(-(((x - 276) / 6) ** 2) - ((y - 164) / 13) ** 2)
+        nose = 3.0 * exp(-(((x - 276) / 6.7) ** 2) - ((y - 175) / 7) ** 2)
+        bridge = 1.15 * exp(-(((x - 276) / 6) ** 2) - ((y - 164) / 13) ** 2)
         sockets = -0.9 * exp(-(((abs(x - 276) - 29) / 13) ** 2) - ((y - 154) / 7) ** 2)
-        return x, y, d + front**3 * (nose + bridge + sockets)
+        return (
+            x,
+            y,
+            d
+            + front**3
+            * (
+                nose
+                + bridge
+                + sockets
+                + 1.4 * exp(-(((abs(x - 276) - 32) / 15) ** 2) - ((y - 173) / 12) ** 2)
+            ),
+        )
 
-    loft(head, facial, "ffffff", sides=68, steps=40, sculpt=shape, mat=paint)
+    loft(head, facial, "ffffff", sides=96, steps=72, sculpt=shape, mat=paint)
+    # A narrow warm contour sits on the physical underside of the jaw.
+    # Its dark edge remains attached as the head turns into profile.
+    for side in (-1, 1):
+        path = []
+        for i in range(27):
+            q = i / 26
+            yy, xx, dd, rx, rd = curve(facial, 0.52 + 0.48 * q)
+            a = side * (pi * 0.5 - 0.078 * sin(pi * q))
+            path.append(
+                (
+                    xx + (rx + 0.21) * sin(a),
+                    yy + 0.24 * q,
+                    dd + rd * cos(a),
+                    0.3 + 0.67 * sin(pi * q) ** 0.52,
+                )
+            )
+        stroke(head, path, "8b665e", 0.67, mat=wardrobe["head_trim"], steps=45, sides=6)
     for sign in (-1, 1):
         oval(head, 276 + sign * 66, 158, -0.5, 10, 16, 8, "f1ccbf")
         oval(head, 276 + sign * 69, 158, 6, 4.8, 9, 3, "e6b6b2")
@@ -297,13 +327,23 @@ def head_and_hair(head, source):
     from hair import make_hair
 
     make_hair(head, source, curve, world)
-    for x, v in [(229, 45), (325, 45)]:
-        oval(head, x, v, -2, 8, 5.2, 7, "4848aa")
+    enamel = wardrobe["head_trim"]
+    for x, y in ((229, 47), (325, 47)):
+        oval(head, x, y, -2, 8, 5.1, 7, "9e9dd9", enamel)
+        oval(head, x - 1.6, y - 1.5, 3, 4.7, 1.2, 1.9, "d3d1fc", enamel)
     stroke(
         head,
-        [(229, 44, -3), (204, 39, -4), (178, 43, -8), (152, 56, -10)],
-        "b5d780",
-        1.45,
+        [(229, 46, -3), (206, 40, -3), (178, 43, -7), (153, 56, -9)],
+        "a2a87a",
+        1.37,
+        mat=enamel,
+    )
+    stroke(
+        head,
+        [(229, 44.9, -1.9), (206, 39.3, -1.9), (178, 42.3, -6.1), (153, 55.4, -8.2)],
+        "eff3c5",
+        0.92,
+        mat=enamel,
     )
     star = [
         (
@@ -312,54 +352,94 @@ def head_and_hair(head, source):
         )
         for i in range(10)
     ]
-    badge(head, star, -10, "ffd776", 3)
+    badge(head, star, -9, "d4ae58", 2.1, enamel)
+    badge(
+        head,
+        [(151 + 0.92 * (x - 151), 58 + 0.92 * (y - 58)) for x, y in star],
+        -6.5,
+        "ffe489",
+        1.05,
+        enamel,
+    )
     stroke(
         head,
-        [(325, 44, -3), (339, 25, -6), (355, 11, -9), (373, 3, -10)],
-        "bde177",
-        1.5,
+        [(145, 54, -5, 0.04), (150, 53, -5, 1), (152, 48, -5, 0.12)],
+        "fff2bf",
+        0.65,
+        mat=enamel,
+    )
+    stroke(
+        head,
+        [(325, 46, -3), (339, 25, -6), (355, 11, -9), (373, 3, -10)],
+        "bfce88",
+        1.4,
+        mat=enamel,
     )
     badge(
         head,
         [(352, 15), (358, 6), (369, 1), (378, 2), (374, 7), (364, 12)],
-        -9,
-        "d6f387",
-        2,
-    )
-    badge(
-        head,
-        [
-            (312, 95),
-            (314, 89),
-            (317, 91),
-            (322, 86),
-            (326, 91),
-            (329, 93),
-            (329, 98),
-            (315, 102),
-        ],
-        75,
-        "93c870",
+        -8,
+        "dbec96",
         1.8,
+        enamel,
     )
-    stroke(head, [(320, 109, 72), (332, 104, 70)], "383343", 2)
-    # Leaf vein, gilt star mount, clasp hinge, and lacquer ridges are
-    # distinct in grazing light even when viewed from the side.
     stroke(
         head,
         [(354, 13, -6, 0.1), (361, 9, -5, 1), (368, 6, -5, 0.8), (374, 3, -7, 0.08)],
-        "eaf4aa",
-        0.66,
+        "f0f4c1",
+        0.65,
+        mat=enamel,
     )
-    oval(head, 153, 55, -9, 3.3, 2.8, 3.2, "fff1a6")
-    for x, y in [(315, 94), (326, 93)]:
-        oval(head, x, y, 76.5, 2.5, 1.5, 0.6, "a9da89")
+    # The mint clip is a scalloped jelly silhouette seated on a fine barrette.
+    cx, cy = 320.8, 95.2
+    shell = [
+        (-9, 2),
+        (-8, -0.5),
+        (-7, -1.2),
+        (-6.8, -4),
+        (-4.1, -6.1),
+        (-1, -6.5),
+        (1, -5.6),
+        (3, -6.4),
+        (6, -5.5),
+        (7.6, -3.4),
+        (7.2, -1.6),
+        (9, -1.1),
+        (9.8, 0.5),
+        (9.3, 2.1),
+        (7.2, 3),
+        (5.4, 2.9),
+        (4.1, 4.7),
+        (2.2, 4.7),
+        (0.75, 3.7),
+        (-1.0, 5.1),
+        (-3, 4.9),
+        (-4.3, 4),
+        (-6.2, 4.6),
+        (-8.0, 4.1),
+    ]
+
+    def outline(scale):
+        return [
+            (cx + scale * (x + 0.28 * y), cy + scale * (y - 0.28 * x)) for x, y in shell
+        ]
+
+    badge(head, outline(1.04), 74.8, "707d55", 1.1, enamel)
+    badge(head, outline(0.96), 76.4, "b3ce7d", 0.9, enamel)
     stroke(
         head,
-        [(318, 97, 76.6, 0.15), (321, 97.8, 77.2, 0.85), (323.5, 96, 76.8, 0.1)],
-        "77a95e",
-        0.63,
+        [
+            (314.8, 94.7, 77.5, 0.2),
+            (317.8, 91.8, 77.5, 0.85),
+            (320.5, 90.9, 77.5, 0.14),
+        ],
+        "d4e9a1",
+        0.55,
+        mat=enamel,
     )
+    stroke(head, [(320, 108.5, 72.4), (333.5, 102.3, 70.3)], "3c3931", 1.7, mat=enamel)
+    for x, y, d in ((321.3, 107.8, 73.9), (332, 103, 71.7)):
+        oval(head, x, y, d, 0.51, 0.51, 0.23, "beb694", enamel)
     # Fine black radio wires give the silver bob its long side silhouette.
     for s in (-1, 1):
         stroke(
@@ -596,7 +676,18 @@ def outfit(body):
         (298, 276, 1, 89, 36),
         (320, 276, 0, 76, 34),
     ]
-    loft(body, shoulders, "f8dacc", 56, 40)
+
+    def throat(t, a, p):
+        y = p[1]
+        under_chin = min(1.0, max(0.0, (244.2 - y) / 4.5)) * (
+            0.70 + 0.28 * max(0, cos(a))
+        )
+        clavicle = 0.16 * exp(
+            -(((abs(p[0] - 276) - 26) / 23) ** 2) - (((y - 251) / 5) ** 2)
+        )
+        return mix_color(rgb("ffe5d2"), rgb("ed9988"), max(under_chin, clavicle))
+
+    loft(body, shoulders, throat, 64, 64, mat=wardrobe["skin"])
 
     # The white undershirt crosses the bust diagonally, wraps over the left
     # shoulder and returns around the back to the quilted coat neckline.
@@ -664,9 +755,12 @@ def outfit(body):
             (240, 276, 0, 26, 22),
             (242, 276, 0, 24, 20),
         ],
-        "efb4cc",
-        36,
-        10,
+        lambda t, a, p: mix_color(
+            rgb("b2a7cf"), rgb("f2c4e0"), 0.18 + 0.60 * t + 0.16 * cos(a - 1) ** 4
+        ),
+        56,
+        12,
+        mat=wardrobe["enamel"],
     )
     for s in (-1, 1):
         wing = [
@@ -748,6 +842,19 @@ def outfit(body):
         0.85,
         mat=wardrobe["enamel"],
     )
+
+    # Enamel face is a flat, legible display inside the beveled receiver.
+    def enamel_decal(poly, depth, tint):
+        cx = sum(x for x, _ in poly) / len(poly)
+        cy = sum(y for _, y in poly) / len(poly)
+
+        def disk(t, u):
+            x, y = poly[round(u * len(poly)) % len(poly)]
+            return (lerp(cx, x, t), lerp(cy, y, t), depth), tint
+
+        body.surface("Receiver enamel print", 1, len(poly), disk, wardrobe["screen"])
+
+    enamel_decal([(276 + x * 0.93, 235 + y * 0.96) for x, y in screen], 31.28, "98daf0")
     for x in (273, 279):
         oval(body, x, 235.1, 31.4, 0.8, 0.85, 0.4, "406598")
     stroke(
@@ -1035,61 +1142,54 @@ def outfit(body):
                 for k in range(16)
             ]
             stroke(body, cord, tint, 0.65, mat=wardrobe["thread"], steps=19, sides=5)
-    # Broad padded collar and its green inset. Quilting follows the surface.
+    # The broadcast collar is one smooth, dropped band. The field coat and
+    # its harness start below it, where the art switches to woven fabric.
     collar = [
-        (283, 276, 0, 98, 40),
-        (287, 276, 0, 104, 43),
-        (311, 276, 1, 110, 47),
-        (321, 276, 1, 105, 44),
+        (278, 276, 0, 96, 40),
+        (281, 276, 0, 101, 42),
+        (294, 276, 1, 108, 46),
+        (305, 276, 1, 109, 47),
+        (308, 276, 1, 106, 44),
     ]
 
-    def quilt_profile(t, a):
-        # Corrugation crosses the actual padding. Creases and upper piping
-        # remain legible under grazing light when the model is turned.
-        u = a / TAU * 16
-        dist = min(
-            abs((u + t * 0.94 + 0.5) % 1 - 0.5), abs((u - t * 0.94 + 0.5) % 1 - 0.5)
+    def drape(x, y, d, t, a):
+        return (
+            x,
+            y - 3.8 + 13.0 * max(0, cos(a)) ** 1.55 + 2.4 * sin(a),
+            d + 2.5 * max(0, cos(a)) * t,
         )
-        return min(1.0, dist * 5.5)
 
-    def padded(x, y, d, t, a):
-        height = 1.95 * quilt_profile(t, a) ** 0.75 * sin(pi * t) ** 0.65
-        return x + sin(a) * height, y, d + cos(a) * height
+    def band_color(t, a, p):
+        return mix_color(
+            rgb("111d1a"), rgb("2e3a2c"), 0.27 + 0.32 * max(0, cos(a + 0.4)) + 0.16 * t
+        )
 
-    def quilting(t, a, p):
-        softness = quilt_profile(t, a)
-        return mix_color(rgb("292a33"), rgb("47474e"), 0.19 + 0.77 * softness)
+    loft(body, collar, band_color, 116, 28, sculpt=drape, mat=wardrobe["collar"])
 
-    loft(body, collar, quilting, 176, 27, sculpt=padded, mat=wardrobe["quilt"])
-
-    def collar_edge(t, a, spacing=0.36):
+    def edge(t, a, gap):
         yy, xx, dd, rx, rd = curve(collar, t)
-        return padded(
-            xx + (rx + spacing) * sin(a), yy, dd + (rd + spacing) * cos(a), t, a
-        )
+        return drape(xx + (rx + gap) * sin(a), yy, dd + (rd + gap) * cos(a), t, a)
 
-    # Inset green tape is a continuous strip with its own sheen and bound edges.
-    def green_inset(t, u):
-        return collar_edge(0.194 + t * 0.12, TAU * u, 0.78), "86a784"
+    def reflection(t, u):
+        a = TAU * u
+        value = 0.30 + 0.37 * (0.5 + 0.5 * cos(3 * a - 0.34)) + 0.14 * sin(7 * a) ** 4
+        return edge(0.20 + 0.082 * t, a, 0.67), mix_color(
+            rgb("3f6240"), rgb("acd48b"), value
+        )
 
     body.surface(
-        "Lichen inset piping", 4, 144, green_inset, wardrobe["webbing"], reverse=True
+        "Sage reflected stripe", 3, 120, reflection, wardrobe["collar"], reverse=True
     )
-    for t in (0.026, 0.985):
-        edge = [collar_edge(t, TAU * i / 105) for i in range(106)]
-        stroke(body, edge, "30313a", 0.96, mat=wardrobe["lining"], steps=108, sides=6)
-    for k in range(16):
-        for direction in (-1, 1):
-            # Upper and lower stitch segments stop at the inset tape.
-            for t0, t1 in ((0.06, 0.17), (0.34, 0.94)):
-                path = []
-                for i in range(8):
-                    t = lerp(t0, t1, i / 7)
-                    a = TAU * (k + direction * 0.94 * t) / 16
-                    path.append(collar_edge(t, a, 0.45))
-                stroke(
-                    body, path, "585760", 0.38, mat=wardrobe["thread"], steps=9, sides=4
-                )
+    for t, color in ((0.025, "272d27"), (0.956, "202923")):
+        stroke(
+            body,
+            [edge(t, TAU * k / 84, 0.35) for k in range(85)],
+            color,
+            0.51,
+            mat=wardrobe["collar"],
+            steps=92,
+            sides=5,
+        )
 
     def coat_at_height(height, a, gap):
         return shell(parameter_at_height(rows, height), a, gap)
@@ -1219,77 +1319,6 @@ def outfit(body):
         stroke(body, [(x, 902, -13), (x - 4, 915, -13)], "aaa8a3", 2.4)
 
 
-def familiars(body):
-    # Small orbiting familiars at the collar belong to Chu2u's costume.
-    for s in (-1, 1):
-        x, y = 276 + s * 80, 232
-        main = "accb87" if s < 0 else "96b8ef"
-        rim = "e2eeb6" if s < 0 else "d6e6fb"
-        orb = [
-            (y - 23, x, 0, 2, 2),
-            (y - 18, x, 0, 16, 14),
-            (y - 7, x, 0, 26, 20),
-            (y + 7, x, 0, 28, 21),
-            (y + 17, x, 0, 24, 19),
-            (y + 21, x, 0, 14, 13),
-        ]
-        loft(
-            body,
-            orb,
-            lambda t, a, p, main=main, rim=rim: mix_color(
-                rgb(main), rgb(rim), t * 0.69 + 0.08 * cos(a)
-            ),
-            40,
-            24,
-            mat=wardrobe["jelly"],
-        )
-        for e in (-1, 1):
-            badge(
-                body,
-                [(x + e * 7, y - 15), (x + e * 16, y - 30), (x + e * 21, y - 11)],
-                1,
-                main,
-                5,
-            )
-
-            def lens(t, u, e=e, x=x, y=y, main=main, rim=rim):
-                a = TAU * u
-                dx = e * 14 + t * 7.5 * cos(a)
-                dy = 2 + t * 6 * sin(a) - e * dx * 0.12
-                depth = (
-                    20.8 * sqrt(max(0.02, 1 - (dx / 28) ** 2 - (dy / 23) ** 2)) + 0.5
-                )
-                col = (
-                    mix_color(rgb(main), rgb(rim), 0.26 + 0.12 * t)
-                    if t < 0.92
-                    else rgb(rim)
-                )
-                return (x + dx, y + dy, depth), col
-
-            body.surface("Pupil-free oval", 7, 22, lens, wardrobe["jelly"])
-        for k in range(10):
-            a = TAU * k / 10
-            oval(body, x + 20 * sin(a), y + 18 + cos(2 * a), 15 * cos(a), 5, 5, 5, rim)
-        stroke(
-            body,
-            [(x - 3, y + 6, 22, 0.3), (x, y + 5, 23, 1), (x + 3, y + 7, 22, 0.3)],
-            "7b879c",
-            0.9,
-        )
-        for radius, tilt in [(34, 10), (57, -14)]:
-            pts = []
-            for i in range(25):
-                a = TAU * i / 24
-                pts.append(
-                    (
-                        x + radius * sin(a),
-                        y + tilt * sin(a) + 12 * cos(a),
-                        2 + 31 * cos(a),
-                    )
-                )
-            stroke(body, pts, rim, 1.5, steps=40, sides=6)
-
-
 def build(source, output, config):
     global cloth, paint, wardrobe
     if not bpy.app.background:
@@ -1303,8 +1332,18 @@ def build(source, output, config):
     from wardrobe import costume_materials
 
     wardrobe = costume_materials(source, pigment)
+    wardrobe["collar"] = pigment("Black sage • dropped collar", 0.72)
+    wardrobe["screen"] = pigment("Lavender receiver • screen print", 0.69)
+    wardrobe["skin"] = pigment("Warm skin • neck and shoulders", 0.84)
+    wardrobe["gel"] = pigment("Sea glass • shoulder familiars", 0.46)
+    gel_shader = wardrobe["gel"].node_tree.nodes.get("Principled BSDF")
+    gel_shader.inputs["Alpha"].default_value = 0.80
+    wardrobe["gel"].surface_render_method = "DITHERED"
+    wardrobe["gel"].use_backface_culling = True
+    wardrobe["gel_trim"] = pigment("Milk glass • star inlay and ribbons", 0.50)
+    wardrobe["head_trim"] = pigment("Mint enamel • antennae and clasp", 0.56)
     cloth = pigment("Skin and painted details", 0.73)
-    paint = pigment("Hand-painted complexion", 0.86, texture=source / "face.png")
+    paint = pigment("Hand-painted complexion", 0.86, texture=source / "face-skin.png")
     paint.node_tree.nodes.get("Principled BSDF").inputs[
         "Emission Strength"
     ].default_value = 0.64
@@ -1315,14 +1354,28 @@ def build(source, output, config):
         for sign, side in [(-1, "L"), (1, "R")]
     ]
     outfit(body)
-    familiars(body)
+    from familiars import shoulder_familiars
+
+    shoulder_familiars(
+        body,
+        wardrobe["gel"],
+        wardrobe["gel_trim"],
+        loft,
+        oval,
+        stroke,
+        rgb,
+        mix_color,
+        curve,
+    )
     for s, arm in zip((-1, 1), arms):
         leg(body, s)
         sleeves(arm, s)
     head_and_hair(head, source)
     for part in [body, head, *arms]:
         part.finish()
-    from facial_rig import apply_expression
+    from facial_rig import apply_expression, attach_face_tissue
+
+    attach_face_tissue(head, world)
 
     apply_expression(
         bpy.context.scene.objects,
@@ -1331,7 +1384,6 @@ def build(source, output, config):
     bpy.context.view_layer.update()
     output.mkdir(parents=True, exist_ok=True)
     bpy.context.preferences.filepaths.save_version = 0
-    bpy.ops.wm.save_as_mainfile(filepath=str(output / "chief.blend"))
     bpy.ops.export_scene.gltf(
         filepath=str(output / "chief.glb"),
         export_format="GLB",
@@ -1340,6 +1392,11 @@ def build(source, output, config):
         export_cameras=False,
         export_lights=False,
     )
+    from live_studio import install_pose_library, native_portrait_scene
+
+    native_portrait_scene()
+    install_pose_library(json.loads(config.read_text(encoding="utf-8")))
+    bpy.ops.wm.save_as_mainfile(filepath=str(output / "chief.blend"))
 
 
 if __name__ == "__main__":

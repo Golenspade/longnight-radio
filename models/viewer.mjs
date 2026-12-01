@@ -33,11 +33,15 @@ const size = new THREE.Vector3();
 const modelMode = document.querySelector('#model-mode');
 const portraitMode = document.querySelector('#portrait-mode');
 let renderer, orbit, member, selected, focused = false;
-let showingPortrait = false;
+const query = new URLSearchParams(location.search);
+const speech = document.querySelector('#speech');
+let showingPortrait = false, speaking = false;
+focused = query.get('view') === 'face';
+closeup.setAttribute('aria-pressed', String(focused));
 
-function draw(now = performance.now()) {
+function draw() {
   if (!renderer || !member || showingPortrait || document.hidden) return;
-  member.face(picker.value, reduced.matches ? 0 : now * .001, false);
+  member.face(picker.value, reduced.matches ? 0 : performance.now() * .001, speaking);
   renderer.render(scene, camera);
 }
 
@@ -73,6 +77,8 @@ function displayMode(portraitOnly) {
   portraitMode.setAttribute('aria-pressed', String(portraitOnly));
   modelMode.setAttribute('aria-pressed', String(!portraitOnly));
   reset.disabled = closeup.disabled = portraitOnly;
+  speech.disabled = portraitOnly || reduced.matches;
+  speech.hidden = selected !== 'chief';
   document.querySelector('.hint').textContent = portraitOnly ? '角色立绘' : '拖动旋转 · 滚轮或双指缩放';
 }
 
@@ -100,6 +106,7 @@ function startViewer() {
   orbit.addEventListener('change', () => draw());
   new ResizeObserver(frame).observe(canvas.parentElement);
   const motion = () => {
+    speech.disabled = showingPortrait || reduced.matches;
     renderer.setAnimationLoop(reduced.matches ? null : draw);
     draw();
   };
@@ -107,13 +114,15 @@ function startViewer() {
   motion();
 }
 
-async function choose(role) {
+async function choose(role, pose) {
+  speaking = false;
+  speech.setAttribute('aria-pressed', 'false');
   selected = role;
   for (const button of document.querySelectorAll('button[data-role]')) {
     button.setAttribute('aria-pressed', String(button.dataset.role === role));
   }
   picker.replaceChildren(...Object.entries(expressionLabels[role]).map(([id, label]) => new Option(label + ' · ' + id, id)));
-  picker.value = Object.keys(expressionLabels[role])[0];
+  picker.value = Object.hasOwn(expressionLabels[role], pose) ? pose : Object.keys(expressionLabels[role])[0];
   canvas.dataset.role = '';
   if (member) scene.remove(member.model);
   member = null;
@@ -159,5 +168,10 @@ function setFocus(value) {
 }
 closeup.addEventListener('click', () => setFocus(!focused));
 reset.addEventListener('click', () => setFocus(false));
+speech.addEventListener('click', () => {
+  speaking = !speaking;
+  speech.setAttribute('aria-pressed', String(speaking));
+  draw();
+});
 startViewer();
-choose('chief');
+choose('chief', query.get('expression'));
