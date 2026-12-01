@@ -1,11 +1,14 @@
 """Scalp, undercut and overlapping swept sections of Chu2u's silver bob."""
 
+from functools import cache
 from itertools import pairwise
 from math import cos, pi, sin, sqrt
 from pathlib import Path
 
 import bpy
+from intake import curtain_root, make_intakes
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 
 def make_hair(head, source, curve, world):
@@ -26,6 +29,12 @@ def make_hair(head, source, curve, world):
 
     ink_vertices, ink_faces, ink_tones = [], [], []
 
+    def crown_height(y, *, preserve_flyaway=True):
+        if preserve_flyaway and y <= 28:
+            return y
+        crown = max(0.0, min(1.0, (133 - y) / 96))
+        return y + 4.5 * crown * crown
+
     def pen(path, width, color, end=1.0, start=0.0):
         first = len(ink_vertices)
         steps = 42
@@ -38,8 +47,7 @@ def make_hair(head, source, curve, world):
             r = width * max(0.025, sin(pi * q) ** 0.40)
             for direction in (-1, 1):
                 p = pt + across * (direction * r)
-                if p.y > 28:
-                    p.y += 4.5 * max(0.0, min(1.0, (133 - p.y) / 96)) ** 2
+                p.y = crown_height(p.y)
                 ink_vertices.append(world(p) - head.pivot)
                 ink_tones.append(color)
             if i:
@@ -55,9 +63,7 @@ def make_hair(head, source, curve, world):
                 pos, fiber = sample(t, u)
                 px, py, pd = pos
                 # The broadcast bob has a compact crown and long tapered side curtains.
-                crown = max(0.0, min(1.0, (133 - py) / 96))
-                if py > 28:
-                    py += 4.5 * crown * crown
+                py = crown_height(py)
                 points.append(world((px, py, pd)) - head.pivot)
                 # Inset within each strip so the darker adjacent underside cannot bleed.
                 paint.append(((palette + 0.025 + 0.95 * fiber) / 8, 0.989 - 0.978 * t))
@@ -68,7 +74,7 @@ def make_hair(head, source, curve, world):
                 face = (a, a + row, a + row + 1, a + 1)
                 faces.append(face[::-1] if inward else face)
 
-    def ribbon(path, outward, pigment, *, roll=0, slender=False):
+    def ribbon(path, outward, pigment, *, roll=0, slender=False, support=None):
         # Cache a frame per section. The sheets follow the volume around the back
         # of the skull and twist as they curl at the nape.
         sections = 32 if slender else 38
@@ -93,7 +99,18 @@ def make_hair(head, source, curve, world):
             lentil = 1 - s * s
             fold = (0.12 - 0.055 * s + 0.06 * (1 - abs(s + 0.24))) * lentil
             shape = -0.055 * lentil if inner else fold
-            return center + side * (w * s) + front * (w * shape), u
+            point = center + side * (w * s) + front * (w * shape)
+            if support and point.y < 120:
+                # Keep the inner and outer faces of this strand together, just
+                # above the real fringe, from a pinprick root to full breadth.
+                origin = world((point.x, crown_height(point.y), 160)) - head.pivot
+                _, _, _, hit = support.ray_cast(origin, Vector((0, 1, 0)))
+                if hit is not None:
+                    top = 160 - hit / design_unit
+                    point.z = max(
+                        point.z, top + (0.05 if inner else 0.24 + 0.39 * lentil)
+                    )
+            return point, u
 
         if not slender and pigment in (1, 2, 5, 6):
             # An articulated fine contour hugs just one lip of each large lock.
@@ -391,7 +408,7 @@ def make_hair(head, source, curve, world):
                 return h + (k - h) * (x - a) / (b - a)
         return bounds[-1][1]
 
-    def curtain(t, sx):
+    def lower_fringe(t, sx):
         spread = 0.17 + 0.83 * sin(t * pi / 2)
         x = sx * spread + 1.3 * (1 - t) * sin(sx * 0.09)
         top = 46.5 - 4 * sin(abs(sx) * 0.078)
@@ -405,6 +422,55 @@ def make_hair(head, source, curve, world):
         depth += 0.8 * sin(sx * 0.19 + t * 0.65) * t**0.9
         return Vector((276 + x, y, depth))
 
+    @cache
+    def arch_station(side, sx):
+        # The width parameter of the illustrated hair UV and the distance
+        # along the combed arch are different. Match them by physical width.
+        f = sx / 61
+        if f <= 0 or f >= 1:
+            return f
+        outside = (curtain_root(curve, side, 1)[0] - 276) * side
+        goal = outside * (0.88 * f + 0.12 * f**5)
+        lo, hi = 0.0, 1.0
+        for _ in range(18):
+            mid = (lo + hi) * 0.5
+            x = (curtain_root(curve, side, mid)[0] - 276) * side
+            if x < goal:
+                lo = mid
+            else:
+                hi = mid
+        return (lo + hi) * 0.5
+
+    @cache
+    def curtain_section(sx):
+        # Join the lower fringe at a common image height. The outer arch sits
+        # lower than the centre. A fixed row index can fold it back on itself.
+        side = -1 if sx < 0 else 1
+        at = arch_station(side, abs(sx))
+        root = Vector(curtain_root(curve, side, at))
+        top = lower_fringe(0, sx).y
+        join = (119 - top) / (lower_fringe(1, sx).y - top)
+        end = lower_fringe(join, sx)
+        dy = end.y - root.y
+        tangent = lower_fringe(join + 0.001, sx) - lower_fringe(join - 0.001, sx)
+        end_slope = tangent * (dy / tangent.y)
+        root_slope = Vector((0, dy, min(0.88 * dy, max(2.0, end.z - root.z + 4))))
+        return join, root, end, root_slope, end_slope
+
+    def curtain(t, sx):
+        # The same strip runs from the inner arch to the fringe tip. Its lower
+        # part keeps the original positions, flow UV and eyebrow silhouette.
+        join, root, end, root_slope, end_slope = curtain_section(sx)
+        if t >= join:
+            return lower_fringe(t, sx)
+        u = t / join
+        return (
+            (1 + 2 * u) * (1 - u) ** 2 * root
+            + u * (1 - u) ** 2 * root_slope
+            + u * u * (3 - 2 * u) * end
+            + u * u * (u - 1) * end_slope
+        )
+
     groups = [
         (-61, -46, 2),
         (-46, -34, 1),
@@ -414,12 +480,24 @@ def make_hair(head, source, curve, world):
         (16, 38, 2),
         (38, 61, 1),
     ]
+    first_vertex, first_face = len(points), len(faces)
+    stations = {-1: set(), 1: set()}
     for lo, hi, tone in groups:
+        for j in range(25):
+            sx = lo + (hi - lo) * j / 24
+            side = -1 if lo < 0 else 1
+            stations[side].add(arch_station(side, abs(sx)))
 
         def sample(t, u, lo=lo, hi=hi):
             return curtain(t, lo + (hi - lo) * u), u
 
         panels(52, 24, sample, tone)
+    fringe_tree = BVHTree.FromPolygons(
+        points[first_vertex:],
+        [tuple(i - first_vertex for i in poly) for poly in faces[first_face:]],
+    )
+    design_unit = (world((276, 227, 1)) - world((276, 227, 0))).length
+
     for x, start, end, radius in [
         (-48, 0.20, 0.98, 0.31),
         (-40, 0.36, 1, 0.55),
@@ -440,8 +518,8 @@ def make_hair(head, source, curve, world):
         pen(traced, radius, (0.24, 0.18, 0.16, 1), start=start, end=end)
     ribbon(
         [
-            (268, 48, 35, 1),
-            (256.2, 68, 59.5, 9.2),
+            (*curtain(0.012, -12.2), 0.06),
+            (258.3, 68.0, 58.4, 5.8),
             (257.7, 98, 74.8, 10.5),
             (263, 122, 73.7, 8.9),
             (272, 141, 69, 6.4),
@@ -450,6 +528,7 @@ def make_hair(head, source, curve, world):
         -0.08,
         1,
         roll=-0.11,
+        support=fringe_tree,
     )
     # A pair of fine front sweeps follows the parting, one across the
     # glabella and one ending above the outer eyebrow.
@@ -497,6 +576,10 @@ def make_hair(head, source, curve, world):
                 return (x + sign * w * 0.62, y, d + 0.34)
 
             pen(cheek_line, 0.26, (0.25, 0.19, 0.18, 1), start=0.37)
+
+    make_intakes(
+        head, curve, world, crown_height, {s: sorted(t) for s, t in stations.items()}
+    )
 
     # The high loop crosses the fringe diagonally in the official drawing.
     ribbon(

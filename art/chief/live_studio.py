@@ -27,7 +27,7 @@ def illustrated_materials():
         ):
             continue
         skin = "complexion" in name or "warm skin" in name
-        hair = "longitudinal" in name
+        hair = "pearl silver" in name or "hair edges" in name
         glass = "sea glass" in name or "milk glass" in name
         eye = "iris" in name or "sclera" in name
         if not (
@@ -41,7 +41,6 @@ def illustrated_materials():
                     "mint enamel",
                     "receiver",
                     "collar",
-                    "hair edges",
                     "cotton",
                     "twill",
                     "jersey",
@@ -62,13 +61,29 @@ def illustrated_materials():
         out.target = "EEVEE"
         out.name = "Live portrait • Eevee"
         out.location = (730, -300)
-        geometry = tree.nodes.new("ShaderNodeNewGeometry")
-        geometry.location = (-650, -420)
-        dot = tree.nodes.new("ShaderNodeVectorMath")
-        dot.operation = "DOT_PRODUCT"
-        dot.location = (-440, -420)
-        dot.inputs[1].default_value = Vector((-0.40, -0.76, 0.57)).normalized()
-        tree.links.new(geometry.outputs["Normal"], dot.inputs[0])
+        if hair:
+            # White diffuse irradiance contains the actual scene lamps' colour,
+            # direction and shadows. A short ramp keeps the illustrated bands.
+            diffuse = tree.nodes.new("ShaderNodeBsdfDiffuse")
+            diffuse.inputs["Color"].default_value = (1, 1, 1, 1)
+            diffuse.inputs["Roughness"].default_value = 0.75
+            diffuse.location = (-950, -450)
+            received = tree.nodes.new("ShaderNodeShaderToRGB")
+            received.location = (-760, -450)
+            tree.links.new(diffuse.outputs[0], received.inputs["Shader"])
+            luma = tree.nodes.new("ShaderNodeRGBToBW")
+            luma.location = (-560, -450)
+            tree.links.new(received.outputs["Color"], luma.inputs["Color"])
+            intensity = luma.outputs[0]
+        else:
+            geometry = tree.nodes.new("ShaderNodeNewGeometry")
+            geometry.location = (-650, -420)
+            dot = tree.nodes.new("ShaderNodeVectorMath")
+            dot.operation = "DOT_PRODUCT"
+            dot.location = (-440, -420)
+            dot.inputs[1].default_value = Vector((-0.40, -0.76, 0.57)).normalized()
+            tree.links.new(geometry.outputs["Normal"], dot.inputs[0])
+            intensity = dot.outputs["Value"]
         ramp = tree.nodes.new("ShaderNodeValToRGB")
         ramp.label = "Soft-edged cel shadows"
         ramp.location = (-220, -420)
@@ -113,7 +128,7 @@ def illustrated_materials():
             )
             e.position = position
             e.color = (*col, 1)
-        tree.links.new(dot.outputs["Value"], ramp.inputs["Fac"])
+        tree.links.new(intensity, ramp.inputs["Fac"])
         multiply = tree.nodes.new("ShaderNodeMixRGB")
         multiply.blend_type = "MULTIPLY"
         multiply.inputs[0].default_value = 1
@@ -126,7 +141,26 @@ def illustrated_materials():
         tree.links.new(ramp.outputs["Color"], multiply.inputs[2])
         lit = tree.nodes.new("ShaderNodeEmission")
         lit.location = (240, -260)
-        tree.links.new(multiply.outputs["Color"], lit.inputs["Color"])
+        shaded = multiply.outputs["Color"]
+        if hair:
+            # Divide out luminance before adding a restrained tint. Exposure and
+            # colour temperature can then vary independently in an Eevee studio.
+            safe = tree.nodes.new("ShaderNodeMath")
+            safe.operation = "MAXIMUM"
+            safe.inputs[1].default_value = 0.045
+            tree.links.new(intensity, safe.inputs[0])
+            chroma = tree.nodes.new("ShaderNodeMixRGB")
+            chroma.blend_type = "DIVIDE"
+            chroma.inputs[0].default_value = 1
+            tree.links.new(received.outputs["Color"], chroma.inputs[1])
+            tree.links.new(safe.outputs[0], chroma.inputs[2])
+            tint = tree.nodes.new("ShaderNodeMixRGB")
+            tint.blend_type = "MULTIPLY"
+            tint.inputs[0].default_value = 0.42
+            tree.links.new(shaded, tint.inputs[1])
+            tree.links.new(chroma.outputs["Color"], tint.inputs[2])
+            shaded = tint.outputs["Color"]
+        tree.links.new(shaded, lit.inputs["Color"])
         result = lit.outputs[0]
         alpha = shader.inputs["Alpha"]
         if alpha.is_linked or alpha.default_value < 0.999:

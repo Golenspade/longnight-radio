@@ -98,6 +98,26 @@ test('the exported coat positions its print independently of the woven grain', (
   }
 });
 
+test('both sides of the chief’s hair part export a raised lip and a recessed surface attached to the head', () => {
+  const { nodes, meshes, accessors, materials } = readCast('chief');
+  const head = nodes.find(node => node.name === 'Head');
+  const patches = { rim: [], recess: [] };
+  function visit(node) {
+    for (const primitive of meshes[node.mesh]?.primitives ?? []) {
+      const part = /intake (rim|recess)$/.exec(materials[primitive.material].name)?.[1];
+      if (!part) continue;
+      assert.ok(Object.hasOwn(primitive.attributes, 'NORMAL') && Object.hasOwn(primitive.attributes, 'COLOR_0'));
+      patches[part].push(accessors[primitive.attributes.POSITION]);
+    }
+    for (const child of node.children ?? []) visit(nodes[child]);
+  }
+  visit(head);
+  for (const [part, geometry] of Object.entries(patches)) {
+    assert.ok(geometry.some(p => p.min[0] < -0.01) && geometry.some(p => p.max[0] > 0.01), part);
+    assert.ok(geometry.some(p => p.max[2] - p.min[2] > 0.01), `${part} has depth`);
+  }
+});
+
 test('the chief keeps expression velocity through repeat draws and interrupted transitions', () => {
   const dictionary = { Gap: 0, CloseL: 1, GazeX: 2, Smile: 3, Round: 4, Press: 5 };
   const surface = { morphTargetDictionary: dictionary, morphTargetInfluences: Array(6).fill(0) };
