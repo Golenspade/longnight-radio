@@ -82,32 +82,74 @@ def mask(distance, edge=0.003):
     return np.clip(0.5 - distance / edge, 0, 1)
 
 
+# Width, front and rear reach, belly height, vertical radius and paired ear peaks.
+# The mechanic is compact and full-cheeked; the older cat carries more weight
+# behind the jaw. These are design coordinates of the mantle, excluding equipment.
+BELLS = {
+    "rookie": (0.492, 0.472, 0.525, 0.493, 0.427, 0.132, 0.079),
+    "mentor": (0.501, 0.483, 0.539, 0.489, 0.430, 0.118, 0.073),
+    "tech": (0.502, 0.468, 0.505, 0.482, 0.405, 0.136, 0.100),
+}
+
+
 def surface(theta, lat, role):
+    rx, fore, hind, center, rise, left, right = BELLS[role]
     sn, cs = np.sin(lat), np.cos(lat)
-    # The bell flares before it rolls underneath, nestling over the lappets.
-    rim = 0.285 * np.exp(-(((sn + 0.84) / 0.24) ** 2)) * np.minimum(1, cs / 0.26)
-    radial = cs * (1 - 0.058 * sn) + rim
-    x = 0.50 * np.sin(theta) * radial
-    d = 0.39 * np.cos(theta) * radial
-    h = 0.450 + 0.358 * sn
-    # Two soft crown peaks blend back along the shoulder of the bell.
-    ear = np.maximum(sn, 0) ** 1.4 * np.exp(-((d / 0.25) ** 2))
-    left = 0.145 if role == "tech" else 0.137
-    right = 0.102 if role == "tech" else 0.072
-    h = h + ear * (
-        left * np.exp(-(((x + 0.235) / 0.113) ** 2))
-        + right * np.exp(-(((x - 0.237) / 0.107) ** 2))
+    face = np.cos(theta)
+    # Roll the lower bell toward its axis before the scallops take over. Keeping
+    # the crown broad while reducing the old outward rim gives a round profile.
+    rim = 0.135 * np.exp(-(((sn + 0.80) / 0.24) ** 2)) * np.minimum(1, cs / 0.26)
+    shoulder = 0.040 * np.exp(-(((sn - 0.46) / 0.40) ** 2))
+    radial = cs * (1 - 0.043 * sn + shoulder) + rim
+    # A single skin folds into the hanging skirt. Broad rounded lobes flank
+    # narrow valleys around an inset sole; there is no horizontal joint.
+    count = 9 if role == "rookie" else (8 if role == "mentor" else 10)
+    scallop = 0.5 + 0.5 * np.cos(count * theta + 0.31 + 0.24 * np.sin(2 * theta))
+    curl = np.exp(-(((sn + 0.88) / 0.145) ** 2)) * np.minimum(1, cs / 0.19)
+    radial += curl * (0.035 + 0.190 * scallop**0.70)
+    x = rx * np.sin(theta) * radial
+    # The occiput swells above the equator and turns underneath at the nape.
+    rear = (1 - face) * 0.5
+    nape = 1 + 0.065 * rear * np.exp(-(((sn - 0.36) / 0.46) ** 2))
+    depth = (fore + (hind - fore) * rear) * face * radial * nape
+    h = center + rise * sn
+    # Viewed from the side, the cranial roof rounds into the occiput before
+    # meeting the small ear crests. Bring up the upper shoulder behind them.
+    upper = np.maximum(sn, 0)
+    h += 0.050 * upper**1.25 * (1 - sn * sn) + (
+        0.057 if role == "tech" else 0.074
+    ) * upper**1.25 * np.exp(-(((depth + 0.23) / 0.20) ** 2))
+    # Shallow malar pads and a soft muzzle sit on the lower quarter of the dome.
+    cheeks = np.exp(-(((np.abs(x) - 0.247) / 0.121) ** 2) - ((h - 0.36) / 0.123) ** 2)
+    muzzle = np.exp(-((x / 0.123) ** 2) - ((h - 0.325) / 0.095) ** 2)
+    depth += np.maximum(0, face) ** 2 * (0.026 * cheeks + 0.026 * muzzle)
+    # The asymmetrical ear ridges run into the crown instead of just rising
+    # at the frontal silhouette. They taper down the back of the head.
+    ear = np.maximum(sn, 0) ** 1.42 * np.exp(-(((depth + 0.014) / 0.295) ** 2))
+    h += ear * (
+        left * np.exp(-(((x + 0.227) / 0.113) ** 2))
+        + right * np.exp(-(((x - 0.230) / 0.108) ** 2))
     )
-    fringe = np.exp(-(((sn + 0.74) / 0.23) ** 2))
-    h = h - 0.023 * fringe * (0.5 + 0.5 * np.cos(theta * 10))
-    return x, h, d
+    # The front hangs lower than the quarter and side in front view. Varying
+    # phase and tilt around the back preserves that arc in oblique views.
+    drape = np.exp(-(((sn + 0.84) / 0.28) ** 2)) * np.minimum(1, cs / 0.22)
+    h += drape * (
+        0.035 * np.sin(theta) ** 2 - 0.019 * face + 0.012 * np.sin(2 * theta + 0.3)
+    )
+    h -= curl * (0.024 + 0.101 * scallop**0.80)
+    h += 0.058 * np.exp(-(((sn + 1) / 0.065) ** 2))
+    return x, h, depth
 
 
 def paint(role, file):
     w, h = 1536, 768
     u, v = np.meshgrid((np.arange(w) + 0.5) / w, 1 - (np.arange(h) + 0.5) / h)
     theta, lat = (u - 0.5) * TAU, (v - 0.5) * pi
-    x, z, _ = surface(theta, lat, role)
+    x, height, _ = surface(theta, lat, role)
+    # Keep the checker hem and forehead glints tied to anatomical height.
+    center, rise = BELLS[role][3:5]
+    z = 0.450 + (height - center) * (0.358 / rise)
+    hem_lat = 0.450 + 0.358 * np.sin(lat)
     blue = role == "tech"
     low = [193, 216, 255] if blue else [208, 246, 200]
     mid = (
@@ -128,19 +170,21 @@ def paint(role, file):
     # around the back as well as the face, with no painted camera silhouette.
     wave = 0.704 + 0.032 * np.sin(theta * 2 + 0.4) + 0.010 * np.sin(theta * 4)
     overlay(hi, mask(wave - z, 0.019) * 0.65)
-    band = z - 0.215 - 0.012 * np.cos(theta * 2)
-    overlay(
-        [78, 123, 173] if blue else [91, 149, 98], np.exp(-((band / 0.007) ** 2)) * 0.64
+    band = hem_lat - 0.232 - 0.009 * np.cos(2 * theta + 0.4)
+    blue_ink = [107, 147, 207] if blue else [118, 176, 108]
+    overlay(blue_ink, np.exp(-((band / 0.0065) ** 2)) * 0.66)
+    overlay(edge, np.exp(-(((band + 0.011) / 0.008) ** 2)) * 0.86)
+    # The checker and pearl seam run down the same mesh as the jelly. As a
+    # ray turns to a lower or rear lobe it sees a continuous diamond pattern.
+    tile_u = theta * 15 / pi + (hem_lat - 0.17) * 21
+    tile_v = theta * 15 / pi - (hem_lat - 0.17) * 21
+    checker = 0.5 + 0.5 * np.tanh(3.0 * np.sin(pi * tile_u) * np.sin(pi * tile_v))
+    skirt = np.clip((-band - 0.014) / 0.018, 0, 1) * np.clip(
+        (hem_lat - 0.101) / 0.027, 0, 1
     )
-    overlay(edge, np.exp(-(((band + 0.015) / 0.008) ** 2)) * 0.86)
-    overlay(edge, np.exp(-(((band + 0.049) / 0.026) ** 2)) * 0.54)
-    # The translucent folded checker hem continues around the entire bell.
-    tileU = theta * 19 / pi + (z - 0.16) * 24
-    tileV = theta * 19 / pi - (z - 0.16) * 24
-    checker = 0.5 + 0.5 * np.tanh(3.0 * np.sin(pi * tileU) * np.sin(pi * tileV))
-    skirt = np.exp(-(((band + 0.048) / 0.025) ** 4))
-    overlay([252, 252, 255] if blue else [246, 255, 214], skirt * checker * 0.48)
-    overlay([137, 170, 219] if blue else [155, 203, 109], skirt * (1 - checker) * 0.30)
+    overlay(edge, skirt * 0.37)
+    overlay([242, 249, 255] if blue else [243, 255, 226], skirt * checker * 0.68)
+    overlay(blue_ink, skirt * (1 - checker) * 0.58)
     sideLight = np.maximum(0, np.sin(theta - 0.4)) ** 7
     overlay(edge, sideLight * np.exp(-(((z - 0.48) / 0.32) ** 2)) * 0.22)
     glint = ((x + 0.095) / 0.147) ** 2 + ((z - 0.750 - 0.15 * x) / 0.034) ** 2
@@ -206,7 +250,7 @@ def mantle(role, shift=0):
     im.image = bpy.data.images.load(str(file))
     im.image.pack()
     m.node_tree.links.new(im.outputs["Color"], p.inputs["Base Color"])
-    sides, rings = 144, 88
+    sides, rings = 192, 116
     points, faces = [], []
     for j in range(rings + 1):
         for i in range(sides + 1):
@@ -224,7 +268,7 @@ def mantle(role, shift=0):
 
 def project_features(x, z, relief, role, off):
     """Project each point onto the front of the same analytic mantle surface."""
-    lo, hi = np.full_like(x, -1.38), np.full_like(x, 0.96)
+    lo, hi = np.full_like(x, -1.38), np.full_like(x, 1.55)
     for _ in range(16):
         lat = (lo + hi) * 0.5
         radius = surface(pi / 2, lat, role)[0]
@@ -298,12 +342,22 @@ def sculpt_face(role, off):
             )
             width, opening, tilt, arch, flat, lift = expressions["EYES"][style]
             u, v = r * np.cos(a), r * np.sin(a)
-            x_axis = u * 0.156 * width
-            z_axis = v * 0.094 * opening * (1 - flat * np.maximum(0.0, v))
+            x_axis = u * (0.147 if blue else 0.150) * width
+            z_axis = v * 0.089 * opening * (1 - flat * np.maximum(0.0, v))
             z_axis += arch * (1 - u * u)
             angle = tilt * side
-            x = 0.252 * side + x_axis * cos(angle) - z_axis * sin(angle)
-            z = 0.404 + lift + x_axis * sin(angle) + z_axis * cos(angle)
+            x = (
+                (0.247 if blue else 0.252) * side
+                + x_axis * cos(angle)
+                - z_axis * sin(angle)
+            )
+            z = (
+                BELLS[role][3]
+                - 0.049
+                + lift
+                + x_axis * sin(angle)
+                + z_axis * cos(angle)
+            )
             relief = 0.0038 + 0.0015 * (1 - r * r)
             return project_features(x, z, relief, role, off)
 
@@ -325,7 +379,7 @@ def sculpt_face(role, off):
         u, v = r * np.cos(a), r * np.sin(a)
         x = width * u
         line = lift * u * u + cleft * (np.cos(pi * u * 2) + 1) * 0.5 + twist * u
-        z = 0.316 + line + opening * v
+        z = BELLS[role][3] - 0.137 + line + opening * v
         return project_features(x, z, 0.004 + 0.001 * (1 - r * r), role, off)
 
     def lip_colors(r, a):
@@ -471,38 +525,18 @@ def tint(name, hexcode):
     return mat(name, hexcode, 0.29)
 
 
-def fringe(role, off):
-    blue = role == "tech"
-    f = tint("Opaline fringe", "c3dbff" if blue else "c9edb1")
-    pearl = tint("Trapped light", "eff9ff" if blue else "f2ffe1")
-    for i in range(10):
-        a = TAU * i / 10 + 0.13
-        cx, cd = 0.337 * sin(a), 0.260 * cos(a)
-        ch = off + 0.104 + 0.006 * cos(a * 3)
-        ball(
-            f"Lappet {i:02d}",
-            (cx, ch, cd),
-            (0.113, 0.101, 0.102),
-            f,
-            sides=36,
-            rings=20,
-        )
-        ball(
-            "Suspended pearl",
-            (cx + 0.086 * sin(a), ch - 0.020, cd + 0.089 * cos(a)),
-            (0.021, 0.018, 0.017),
-            pearl,
-            sides=12,
-            rings=8,
-        )
-        ball(
-            "Tiny pearl",
-            (cx - 0.039 + 0.059 * sin(a), ch + 0.007, cd + 0.086 * cos(a)),
-            (0.013, 0.013, 0.012),
-            pearl,
-            sides=10,
-            rings=7,
-        )
+def crown_height(x, forward):
+    low, high = 0.26, pi / 2
+    for _ in range(24):
+        lat = (low + high) / 2
+        radius = surface(pi / 2, lat, "rookie")[0]
+        a = np.arcsin(np.clip(x / radius, -0.99999, 0.99999))
+        _, height, depth = surface(a, lat, "rookie")
+        if depth > forward:
+            low = lat
+        else:
+            high = lat
+    return height
 
 
 def antenna():
@@ -511,6 +545,7 @@ def antenna():
     gold = mat("Star enamel", "ffd960", 0.30, 0.15)
     leaf = tint("Leaf ceramic", "8bce62")
     edge = tint("Leaf vein", "d2f39d")
+    before = set(PARTS[CURRENT])
     for side in [-1, 1]:
         ball(
             "Antenna shoe",
@@ -595,6 +630,14 @@ def antenna():
         7,
     )
 
+    offset = {
+        s: crown_height(0.171 * s, 0.083) + 0.006 - h
+        for s, h in [(-1, 0.844), (1, 0.814)]
+    }
+    for obj in set(PARTS[CURRENT]) - before:
+        side = 1 if sum(v.co.x for v in obj.data.vertices) > 0 else -1
+        obj.location.z += offset[side]
+
 
 def goggles():
     bronze = mat("Brushed brass", "c69a5b", 0.29, 0.60)
@@ -605,8 +648,8 @@ def goggles():
     stitch = tint("Waxed thread", "e1ba85")
 
     # Crown rig follows the egg, including the closed riveted back strap.
-    def strap(t):
-        z = 0.637 + 0.096 * cos(t)
+    def strap(t, height_offset=0):
+        z = 0.710 + 0.096 * cos(t) + height_offset
         low, high = 0.0, pi / 2
         for _ in range(20):
             mid = (low + high) / 2
@@ -623,9 +666,9 @@ def goggles():
     for j in range(4):
         for i in range(n):
             a = i * TAU / n
-            x, zz, d = strap(a)
-            bulge = 1.025 + 0.011 * (j in (1, 2))
-            pts.append((bulge * x, zz + [-0.023, -0.020, 0.022, 0.026][j], bulge * d))
+            x, zz, d = strap(a, [-0.023, -0.020, 0.022, 0.026][j])
+            bulge = 1.013 + 0.008 * (j in (1, 2))
+            pts.append((bulge * x, zz, bulge * d))
             if j and not cos((i + 0.5) * TAU / n) > 0.855:
                 k = (j - 1) * n + i
                 b = (j - 1) * n + (i + 1) % n
@@ -637,9 +680,10 @@ def goggles():
             continue
         path = []
         for t in (0, 0.055):
-            x, z, d = strap(a + t)
-            path.append((x * 1.042, z + 0.013, d * 1.042))
+            x, z, d = strap(a + t, 0.013)
+            path.append((x * 1.026, z, d * 1.026))
         tube("Saddle stitch", path, 0.0023, stitch, 5)
+    before_optics = set(PARTS[CURRENT])
     for side in [-1, 1]:
         cx = side * 0.126
         z = 0.741
@@ -742,22 +786,37 @@ def goggles():
     ]
     panel("Temple wrench", points, bronze, 0.010, 0.002)
 
+    for obj in set(PARTS[CURRENT]) - before_optics:
+        co = np.array([v.co[:] for v in obj.data.vertices])
+        x, z, d = co[:, 0], co[:, 2], -co[:, 1]
+        z_new = z + 0.074
+        on_head = project_features(x, z_new, 0, "tech", 0)[:, 2]
+        # The raised frames, their knurling, lenses and bridge share the same
+        # tangent chart. Fittings on the temple wrap around the lateral surface.
+        if obj.name.startswith(("Temple fastener", "Temple wrench")):
+            depth = on_head + 0.016 + (d - 0.21) * 0.62
+        else:
+            depth = on_head + 0.015 + d - (0.269 - (z - 0.741))
+        for v, new_z, new_d in zip(obj.data.vertices, z_new, depth):
+            v.co.y = -new_d
+            v.co.z = new_z
+
 
 def arms(role):
     blue = role == "tech"
     for side, suffix in [(1, "L"), (-1, "R")]:
-        pivot("Arm_" + suffix, (side * 0.372, 0.29, 0.108))
+        pivot("Arm_" + suffix, (side * 0.398, 0.304, 0.153))
         matArm = tint("Opaline fringe", "c3dbff" if blue else "c9edb1")
         ball(
             "Floating fin",
-            (side * 0.385, 0.278, 0.180),
-            (0.091, 0.126, 0.078),
+            (side * 0.413, 0.282, 0.201),
+            (0.079, 0.104, 0.083),
             matArm,
             -side * 0.45,
         )
         ball(
             "Fin gleam",
-            (side * 0.402, 0.309, 0.250),
+            (side * 0.428, 0.309, 0.275),
             (0.022, 0.018, 0.006),
             tint("Trapped light", "eff9ff" if blue else "f2ffe1"),
             -side * 0.45,
@@ -1179,16 +1238,38 @@ def suit():
 
 
 def visor(off):
-    center = off + 0.435
+    center = off + 0.470
+    shell_x, shell_h, shell_d, shell_bias = 0.571, 0.593, 0.611, -0.020
     glass = mat("Clear pressure helmet", "c8f6ee", 0.16, 0.12, 0.096)
-    ball(
-        "Blown glass shell",
-        (0, center, 0),
-        (0.523, 0.525, 0.461),
-        glass,
-        sides=96,
-        rings=58,
-    )
+    points, faces = [], []
+    sides, rings = 112, 72
+
+    def glass_radius(elevation):
+        exponent = 4.5 if elevation < 0 else 2
+        return math.sqrt(max(0, 1 - abs(elevation) ** exponent)) * (
+            1 + 0.045 * math.exp(-(((elevation - 0.84) / 0.18) ** 2))
+        )
+
+    for j in range(rings + 1):
+        lat = (j / rings - 0.5) * pi
+        z = sin(lat)
+        # A rounded lower bowl keeps the skirt behind the glass where the
+        # neck opening draws in on the suit's collar.
+        radius = glass_radius(z)
+        for i in range(sides):
+            angle = i * TAU / sides
+            points.append(
+                (
+                    shell_x * radius * sin(angle),
+                    center + shell_h * z,
+                    shell_bias + shell_d * radius * cos(angle),
+                )
+            )
+            if j:
+                a = (j - 1) * sides + i
+                b = (j - 1) * sides + (i + 1) % sides
+                faces.append((a, b, b + sides, a + sides))
+    mesh("Blown glass shell", points, faces, glass)
     glint = tint("Visor reflection", "effbf6")
     for x0, z0, dx, dz, r in [
         (-0.367, 0.227, 0.076, 0.098, 0.006),
@@ -1199,8 +1280,13 @@ def visor(off):
         for t in np.linspace(0, 1, 16):
             x = x0 + dx * t
             h = z0 + dz * t
-            depth = 0.463 * math.sqrt(
-                max(0.001, 1 - (x / 0.523) ** 2 - (h / 0.525) ** 2)
+            depth = (
+                shell_bias
+                + shell_d
+                * math.sqrt(
+                    max(0.001, glass_radius(h / shell_h) ** 2 - (x / shell_x) ** 2)
+                )
+                + 0.002
             )
             path.append((x, center + h, depth))
         tube("Glass catchlight", path, r, glint, 7)
@@ -1229,6 +1315,7 @@ def merge_export(role):
             for obj in objects:
                 obj.parent = PIVOTS[name]
                 obj.matrix_parent_inverse = PIVOTS[name].matrix_world.inverted()
+        bpy.context.preferences.filepaths.save_version = 0
         bpy.ops.wm.save_as_mainfile(filepath=str((dest / (role + ".blend")).resolve()))
     selection = list(FACE_PATCHES)
     for name, objects in PARTS.items():
@@ -1290,7 +1377,6 @@ def build(role):
     pivot("Head", (0, off + 0.448, 0))
     mantle(role, off)
     sculpt_face(role, off)
-    fringe(role, off)
     if role == "mentor":
         visor(off)
     elif role == "tech":

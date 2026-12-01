@@ -11,6 +11,34 @@ body:has(#prop-cinema[open]) #modal::backdrop { background: transparent; }
 .prop-cinema-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; }
 .prop-cinema-foot output { font-size: 14px; }
 .prop-cinema-foot button { flex-shrink: 0; padding: 6px 12px; color: inherit; background: #30463d; border: 1px solid #8ba18a; border-radius: 4px; }
-.helmet-hud .portrait #player-hat { position: absolute; width: 57%; height: 50%; left: 18%; top: -2%; pointer-events: none; transform: rotate(-8deg); }
+.helmet-hud .portrait[data-headgear]:not([data-render="webgl"]) #player-image {
+  transform: translateY(6%) scale(.78);
+}
+.helmet-hud .portrait #player-hat {
+  position: absolute;
+  width: 57%;
+  height: 50%;
+  left: var(--hat-left, 20%);
+  top: var(--hat-top, -5%);
+  transform: rotate(var(--hat-angle, 11deg));
+  pointer-events: none;
+}
+/* Drawn poses have different crown heights and head tilts. */
+.portrait:not([data-render="webgl"]) #player-image[src$="rookie-dry.webp"] + #player-hat {
+  --hat-left: 23%; --hat-top: 13%; --hat-angle: 12deg;
+}
+.portrait:not([data-render="webgl"]) #player-image[src$="rookie-thirst.webp"] + #player-hat {
+  --hat-left: 24%; --hat-top: 2%; --hat-angle: 25deg;
+}
+.portrait:not([data-render="webgl"]) #player-image[src$="rookie-panic.webp"] + #player-hat,
+.portrait:not([data-render="webgl"]) #player-image[src$="rookie-woozy.webp"] + #player-hat {
+  --hat-left: 25%; --hat-top: -2%; --hat-angle: 27deg;
+}
+.portrait:not([data-render="webgl"]) #player-image[src$="rookie-happy.webp"] + #player-hat {
+  --hat-left: 25%; --hat-angle: 24deg;
+}
+.portrait:not([data-render="webgl"]) #player-image[src$="rookie-relief.webp"] + #player-hat {
+  --hat-left: 24%; --hat-top: -2%; --hat-angle: 23deg;
+}
 .helmet-hud .portrait #player-hat[hidden] { display: none; }
 .portrait[data-render="webgl"][data-headgear]:not([data-hat-ready]) #player-hat { visibility: visible; z-index: 1; }

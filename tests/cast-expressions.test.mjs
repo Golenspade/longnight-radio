@@ -50,6 +50,22 @@ test('exported cat faces start neutral and expose each script pose on both eyes 
   }
 });
 
+test('the four neutral head meshes retain their modeled depth without hair or equipment', () => {
+  for (const role of ['rookie', 'mentor', 'tech', 'chief']) {
+    const { meshes, materials, accessors } = readCast(role);
+    const skin = role === 'chief' ? 'Hand-painted complexion' : 'Mantle • ' + role;
+    const bounds = meshes.flatMap(mesh => mesh.primitives)
+      .filter(piece => materials[piece.material].name === skin)
+      .map(piece => accessors[piece.attributes.POSITION]);
+    assert.ok(bounds.length, role);
+    const extent = (box, axis) => box.max[axis] - box.min[axis];
+    // The complexion is also used on small facial patches. Measure the skull itself.
+    const head = bounds.reduce((a, b) => extent(a, 0) >= extent(b, 0) ? a : b);
+    const depthWidth = extent(head, 2) / extent(head, 0);
+    assert.ok(depthWidth >= .89, role + ' head depth/width = ' + depthWidth.toFixed(3));
+  }
+});
+
 test('the chief opens in a resting pose and each still expression drives a distinct combination of exported shapes', () => {
   const gltf = readCast('chief');
   const surfaces = [];

@@ -181,6 +181,11 @@ def illustrated_materials():
 def native_portrait_scene():
     """Give the editable master a working transparent portrait camera and lights."""
     scene = bpy.context.scene
+    # The exported lash/brow atlas uses straight alpha. Eevee's dithered
+    # depth pass otherwise outlines the transparent orbital skin at oblique
+    # angles. Match the forward blending used by the glTF reader.
+    for name in ("Lash pigment", "Brow pigment"):
+        bpy.data.materials[name].surface_render_method = "BLENDED"
     illustrated_materials()
     try:
         scene.render.engine = "BLENDER_EEVEE"

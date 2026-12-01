@@ -6,12 +6,21 @@ from math import cos, pi, sin, sqrt
 from pathlib import Path
 
 import bpy
+from head_volume import bob_point
 from intake import curtain_root, make_intakes
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 
-def make_hair(head, source, curve, world):
+def make_hair(head, source, curve, world, temple_skin):
+    def hair_world(p, around_ear=False):
+        x, y, d = bob_point(p, around_ear)
+        if around_ear and p[2] > 24 and 81 < y < 205:
+            skin = temple_skin(x, y)
+            if skin is not None:
+                d = max(d, skin + 2.4)
+        return world((x, y, d))
+
     material = bpy.data.materials.new("Pearl silver • longitudinal silk")
     material.use_nodes = True
     shader = material.node_tree.nodes.get("Principled BSDF")
@@ -35,7 +44,7 @@ def make_hair(head, source, curve, world):
         crown = max(0.0, min(1.0, (133 - y) / 96))
         return y + 4.5 * crown * crown
 
-    def pen(path, width, color, end=1.0, start=0.0):
+    def pen(path, width, color, end=1.0, start=0.0, *, around_ear=False):
         first = len(ink_vertices)
         steps = 42
         for i in range(steps + 1):
@@ -48,13 +57,13 @@ def make_hair(head, source, curve, world):
             for direction in (-1, 1):
                 p = pt + across * (direction * r)
                 p.y = crown_height(p.y)
-                ink_vertices.append(world(p) - head.pivot)
+                ink_vertices.append(hair_world(p, around_ear) - head.pivot)
                 ink_tones.append(color)
             if i:
                 j = first + 2 * i
                 ink_faces.append((j - 2, j - 1, j + 1, j))
 
-    def panels(path, widthwise, sample, palette, inward=False):
+    def panels(path, widthwise, sample, palette, inward=False, *, around_ear=False):
         start = len(points)
         for i in range(path + 1):
             t = i / path
@@ -64,7 +73,7 @@ def make_hair(head, source, curve, world):
                 px, py, pd = pos
                 # The broadcast bob has a compact crown and long tapered side curtains.
                 py = crown_height(py)
-                points.append(world((px, py, pd)) - head.pivot)
+                points.append(hair_world((px, py, pd), around_ear) - head.pivot)
                 # Inset within each strip so the darker adjacent underside cannot bleed.
                 paint.append(((palette + 0.025 + 0.95 * fiber) / 8, 0.989 - 0.978 * t))
         row = widthwise + 1
@@ -74,7 +83,9 @@ def make_hair(head, source, curve, world):
                 face = (a, a + row, a + row + 1, a + 1)
                 faces.append(face[::-1] if inward else face)
 
-    def ribbon(path, outward, pigment, *, roll=0, slender=False, support=None):
+    def ribbon(
+        path, outward, pigment, *, roll=0, slender=False, support=None, around_ear=False
+    ):
         # Cache a frame per section. The sheets follow the volume around the back
         # of the skull and twist as they curl at the nape.
         sections = 32 if slender else 38
@@ -132,10 +143,15 @@ def make_hair(head, source, curve, world):
                 0.47 if pigment in (1, 2) else 0.31,
                 (0.19, 0.145, 0.133, 1),
                 start=0.08,
+                around_ear=around_ear,
             )
             if pigment in (1, 2):
                 pen(
-                    lambda t: tracing(t, right), 0.32, (0.39, 0.32, 0.29, 1), start=0.41
+                    lambda t: tracing(t, right),
+                    0.32,
+                    (0.39, 0.32, 0.29, 1),
+                    start=0.41,
+                    around_ear=around_ear,
                 )
                 pen(
                     lambda t: tracing(t, 0.22 if outward < 0 else 0.78),
@@ -143,10 +159,18 @@ def make_hair(head, source, curve, world):
                     (0.48, 0.41, 0.38, 1),
                     start=0.13,
                     end=0.82,
+                    around_ear=around_ear,
                 )
         columns = 5 if slender else 12
-        panels(sections, columns, sheet, pigment)
-        panels(sections, 4, lambda t, u: sheet(t, u, True), 7, inward=True)
+        panels(sections, columns, sheet, pigment, around_ear=around_ear)
+        panels(
+            sections,
+            4,
+            lambda t, u: sheet(t, u, True),
+            7,
+            inward=True,
+            around_ear=around_ear,
+        )
 
     # A continuous dense scalp is visible in the parting and the narrow spaces
     # between sheets. Its lower edge follows the hairline around to the nape.
@@ -193,7 +217,13 @@ def make_hair(head, source, curve, world):
                 around(76, tip - 13, 57, -10, 7, sweep + 0.07),
                 around(61, tip, 47, -5, 0.14, sweep + 0.22),
             ]
-            ribbon(path, a, 4 if inner else (3, 2, 3, 3, 6)[i % 5], roll=sweep * 2)
+            ribbon(
+                path,
+                a,
+                4 if inner else (3, 2, 3, 3, 6)[i % 5],
+                roll=sweep * 2,
+                around_ear=True,
+            )
     # Shallower overlying sections break up the long mass at the occiput.
     # Their tips sweep away from the whorl in staggered lengths.
     for i in range(9):
@@ -214,7 +244,7 @@ def make_hair(head, source, curve, world):
             outside(93, length - 7, 74, 4.7, turn),
             outside(91, length, 72, 0.10, turn + 0.080),
         ]
-        ribbon(path, a, (3, 6, 2, 3)[i % 4], roll=turn + 0.22)
+        ribbon(path, a, (3, 6, 2, 3)[i % 4], roll=turn + 0.22, around_ear=True)
 
     # Soft double-crest at the crown. Each rises from the central whorl and
     # combs continuously over its temple, ending in the outer cheek frame.
@@ -226,6 +256,7 @@ def make_hair(head, source, curve, world):
                 [(276 + sign * x, y, d, w) for x, y, d, w in points],
                 direction,
                 pigment,
+                around_ear=True,
                 **kwargs,
             )
 
@@ -569,16 +600,22 @@ def make_hair(head, source, curve, world):
                 (276 + sign * (47.5 + k), 176.7 + delta, 52.5, 1.0 * w),
                 (276 + sign * (35.5 + k * 2), 187 + delta, 49.5, 0.03),
             ]
-            ribbon(path, sign * 0.48, 6, roll=sign * 0.09, slender=True)
+            ribbon(
+                path, sign * 0.48, 6, roll=sign * 0.09, slender=True, around_ear=True
+            )
 
             def cheek_line(t, path=path, sign=sign):
                 x, y, d, w = curve(path, t)
                 return (x + sign * w * 0.62, y, d + 0.34)
 
-            pen(cheek_line, 0.26, (0.25, 0.19, 0.18, 1), start=0.37)
+            pen(cheek_line, 0.26, (0.25, 0.19, 0.18, 1), start=0.37, around_ear=True)
 
     make_intakes(
-        head, curve, world, crown_height, {s: sorted(t) for s, t in stations.items()}
+        head,
+        curve,
+        hair_world,
+        crown_height,
+        {s: sorted(t) for s, t in stations.items()},
     )
 
     # The high loop crosses the fringe diagonally in the official drawing.
@@ -627,3 +664,4 @@ def make_hair(head, source, curve, world):
     obj = bpy.data.objects.new("Hair • crown, fringe and nape", mesh)
     bpy.context.collection.objects.link(obj)
     obj.parent = head.node
+    return obj

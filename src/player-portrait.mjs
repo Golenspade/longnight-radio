@@ -86,12 +86,15 @@ export function mountPlayerPortrait(canvas, { getPose, getHat = () => null, redu
     loadCastModel(id, new URL('./assets/props/models/', document.baseURI)).then(model => {
       if (requestedHat !== id) return;
       lightFoil(model);
+      // Both foil forms share the slanted brim. Seat its low fold on the crown
+      // after the portrait and hat have been normalized to HUD coordinates.
+      model.rotation.set(.30, 0, -.22);
       const box = new THREE.Box3().setFromObject(model, true);
       const center = box.getCenter(new THREE.Vector3());
       const size = box.getSize(new THREE.Vector3());
-      const scale = .80 / size.x;
+      const scale = .85 / size.x;
       model.scale.setScalar(scale);
-      model.position.set(-center.x * scale, .17 - box.min.y * scale, .15 - center.z * scale);
+      model.position.set(-center.x * scale, .233 - box.min.y * scale, -center.z * scale);
       hatRoot.add(model);
       frameSize.dataset.hatReady = id;
       changedSize = true;

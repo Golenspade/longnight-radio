@@ -51,6 +51,8 @@ const modelMode = document.querySelector('#model-mode');
 const portraitMode = document.querySelector('#portrait-mode');
 let renderer, orbit, member, selected;
 const query = new URLSearchParams(location.search);
+const requestedYaw = Number.parseFloat(query.get('angle'));
+const initialYaw = Number.isFinite(requestedYaw) ? THREE.MathUtils.degToRad(requestedYaw) : Math.atan(.07);
 const speech = document.querySelector('#speech');
 const light = document.querySelector('#light');
 const hairView = document.querySelector('#hair-view');
@@ -64,9 +66,9 @@ function updateViewButtons() {
   hairView.setAttribute('aria-pressed', String(view === 'hair'));
 }
 
-function remember(key, value) {
+function remember(parameters) {
   const url = new URL(location.href);
-  url.searchParams.set(key, value);
+  for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
   history.replaceState(history.state, '', url);
 }
 
@@ -83,26 +85,38 @@ function frame() {
   renderer.setSize(rect.width, rect.height, false);
   camera.aspect = rect.width / rect.height;
   camera.updateProjectionMatrix();
-  bounds.setFromObject(member.model);
+  const catFace = view === 'face' && member.mantle;
+  // The mentor's suit and the rookie's aerials make whole-character bounds
+  // unreliable for a head close-up. Frame the bell in its own world position.
+  bounds.setFromObject(catFace || member.model);
   bounds.getSize(size);
   bounds.getCenter(center);
-  const headSpan = selected === 'chief' ? size.y * .23
-    : selected === 'mentor' ? size.y * .37 : Math.min(size.y * .76, size.x);
   const focused = view !== 'full';
-  const span = { full: size.y, face: headSpan, hair: size.y * .205 }[view];
-  const width = focused ? span : Math.max(size.x, size.z);
-  const distance = Math.max(span, width / camera.aspect) * .53 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + size.z * (focused ? .30 : .57);
-  if (focused) {
+  let height = size.y;
+  let width = Math.max(size.x, size.z);
+  if (catFace) {
+    height *= 1.22;
+    width *= 1.12;
+  } else if (focused) {
     member.model.getObjectByName('Head')?.getWorldPosition(center);
     if (view === 'hair') {
+      height *= .205;
       center.y += size.y * .145;
       center.z += size.y * .035;
-    } else if (selected === 'chief') center.y += size.y * .073;
+    } else if (selected === 'chief') {
+      height *= .23;
+      center.y += size.y * .073;
+    } else {
+      height = selected === 'mentor' ? size.y * .37 : Math.min(size.y * .76, size.x);
+    }
+    width = height;
   }
+  const distance = Math.max(height, width / camera.aspect) * .53 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) + size.z * (focused ? .30 : .57);
   orbit.minDistance = Math.max(.12, distance * .18);
   orbit.maxDistance = distance * 3.5;
   orbit.target.copy(center);
-  camera.position.copy(center).add(new THREE.Vector3(distance * .07, distance * .023, distance));
+  camera.position.copy(center).add(new THREE.Vector3(
+    distance * Math.sin(initialYaw), distance * .023, distance * Math.cos(initialYaw)));
   orbit.update();
   draw();
 }
@@ -174,7 +188,13 @@ async function showModel() {
   status.hidden = false;
   portrait.hidden = true;
   if (!cast.has(role)) {
-    cast.set(role, loadCastModel(role, assetRoot).then(model => ({ model, face: bindCharacterFace(model, role) })));
+    cast.set(role, loadCastModel(role, assetRoot).then(model => {
+      let mantle;
+      if (role !== 'chief') model.traverse(node => {
+        if (node.material?.name === 'Mantle • ' + role) mantle = node;
+      });
+      return { model, face: bindCharacterFace(model, role), mantle };
+    }));
   }
   try {
     const loaded = await cast.get(role);
@@ -191,23 +211,31 @@ async function showModel() {
     console.warn('Unable to load character model', role, error);
   }
 }
-picker.addEventListener('change', () => showingPortrait ? usePortrait() : draw());
+picker.addEventListener('change', () => {
+  remember({ expression: picker.value });
+  if (showingPortrait) usePortrait();
+  else draw();
+});
 modelMode.addEventListener('click', () => {
   if (renderer && showingPortrait) showModel();
 });
 portraitMode.addEventListener('click', usePortrait);
 for (const button of document.querySelectorAll('button[data-role]')) {
-  button.addEventListener('click', () => choose(button.dataset.role));
+  button.addEventListener('click', () => {
+    const role = button.dataset.role;
+    choose(role);
+    remember({ role, expression: picker.value, view });
+  });
 }
 function setView(value) {
   view = value;
   updateViewButtons();
-  remember('view', view);
+  remember({ view });
   frame();
 }
 light.addEventListener('change', () => {
   setLight(light.value);
-  remember('light', light.value);
+  remember({ light: light.value });
   draw();
 });
 closeup.addEventListener('click', () => setView(view === 'face' ? 'full' : 'face'));
@@ -219,4 +247,5 @@ speech.addEventListener('click', () => {
   draw();
 });
 startViewer();
-choose('chief', query.get('expression'));
+const requestedRole = query.get('role');
+choose(Object.hasOwn(expressionLabels, requestedRole) ? requestedRole : 'chief', query.get('expression'));

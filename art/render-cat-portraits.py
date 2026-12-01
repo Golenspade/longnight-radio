@@ -204,7 +204,7 @@ def pose(role,state):
         configs={
           'wet':((.99,1,1.00),(1,-4,-8),(.01,-.05)),
           'thirst':((1.07,1,.82),(7,6,-12),(.035,-.04)),
-          'dry':((1.23,1.02,.42),(3,-2,3),(.0,-.11)),
+          'dry': ((1.14, 1.02, .68), (3, -2, 3), (.0, -.11)),
           'woozy':((1.02,1,.93),(5,17,11),(-.105,.00)),
           'listen':((.97,1,1.05),(-2,-10,14),(-.02,-.072)),
           'happy':((.95,1,1.07),(-4,8,-7),(.00,-.073)),
@@ -224,7 +224,8 @@ def pose(role,state):
         if state=='resolve':
             left.location.y-=.09
             right.location.y-=.09
-        if state=='dry':root.location.z=.20
+        if state == 'dry':
+            root.location.z = .12
         if state=='happy':
             for s,arm in [(1,left),(-1,right)]: arm.rotation_euler.y=rad(-s*48)
             glint(.48,.85,.065,bright);glint(-.53,.70,.044,pale)
@@ -303,7 +304,18 @@ def render(role,state):
     bg=scene.world.node_tree.nodes['Background']
     bg.inputs['Color'].default_value=(.80,.87,1,1)
     bg.inputs['Strength'].default_value=.36
-    target=xyz(0,0,2.012 if role=='mentor' else (.403 if role=='tech' else .49))
+    target_height, frame_height = {
+        'mentor': (2.060, 1.98),
+        'tech': (.455, 1.37),
+        'rookie': (.535, 1.45),
+    }[role]
+    target = xyz(0, 0, target_height)
+    if role == 'rookie' and state in ('startled', 'panic'):
+        target.z += .045
+        frame_height += .10
+    if role == 'tech' and state == 'victory':
+        target.x += .045
+        frame_height += .10
     point_light('Softbox',xyz(-2.3,3.8,5.4),target,230,3,(1,.91,.83))
     point_light('Cool fill',xyz(2.8,2.4,2.6),target,90,3.5,(.73,.84,1))
     point_light('Rim',xyz(.72,-2.9,3.6),target,260,2,(.82,1,.92))
@@ -314,9 +326,22 @@ def render(role,state):
     cam.location=target+xyz(.095,4,.22)
     cam.rotation_euler=(target-cam.location).to_track_quat('-Z','Y').to_euler()
     data.type='ORTHO'
-    data.ortho_scale=1.92 if role=='mentor' else (1.32 if role=='tech' else 1.39)
+    data.ortho_scale = frame_height
     scene.camera=cam
     scene.render.engine='CYCLES'
+    devices = bpy.context.preferences.addons['cycles'].preferences
+    for backend in ('OPTIX', 'CUDA'):
+        try:
+            devices.compute_device_type = backend
+            devices.get_devices()
+        except (RuntimeError, TypeError):
+            continue
+        selected = [device for device in devices.devices if device.type == backend]
+        if selected:
+            for device in devices.devices:
+                device.use = device in selected
+            scene.cycles.device = 'GPU'
+            break
     scene.cycles.samples=64
     scene.cycles.use_denoising=True
     scene.render.film_transparent=True
@@ -325,7 +350,8 @@ def render(role,state):
     scene.render.image_settings.file_format='WEBP'
     scene.render.image_settings.color_mode='RGBA'
     scene.render.image_settings.quality=96
-    scene.view_settings.view_transform='Standard'
+    scene.view_settings.view_transform = 'Khronos PBR Neutral'
+    scene.view_settings.exposure = -.17
     scene.render.filepath=str(output_dir/(role+'-'+state+'.webp'))
     bpy.ops.render.render(write_still=True)
 

@@ -3,6 +3,7 @@
 import itertools
 import json
 import sys
+from functools import cache
 from math import asin, cos, exp, pi, sin, sqrt
 from pathlib import Path
 
@@ -266,24 +267,52 @@ def buckle(part, x, y, d, w, h, strap):
 
 
 def head_and_hair(head, source):
+    from head_volume import ramp, seat_barrette, skull_profile
+
     facial = [
-        (51, 276, -6, 2, 2),
-        (72, 276, -7, 51, 44),
+        (49, 276, -22, 0.7, 0.7),
+        (52, 276, -18.8, 22, 21.8),
+        (60.5, 276, -12.3, 38, 35.5),
+        (74, 276, -7.3, 53.6, 45.2),
         (108, 276, -4, 72, 56),
         (138, 276, -3, 74, 59),
         (157, 276, -2.0, 67.0, 57.0),
         (177.3, 276, -0.2, 57.4, 53.6),
         (192.5, 276, 2, 44.2, 46.5),
-        (204.3, 276, 7.4, 27.3, 34.8),
-        (210.1, 276, 11.9, 15.3, 20.7),
-        (212.4, 276, 14.0, 7.0, 10.7),
-        (213.0, 276, 15.4, 0.3, 0.4),
+        (204.3, 276, 10.5, 27.3, 35.1),
+        (210.1, 276, 17.6, 15.3, 21.0),
+        (212.4, 276, 22.0, 7.0, 10.7),
+        (213.0, 276, 25.8, 0.3, 0.4),
     ]
+
+    @cache
+    def skull_section(y):
+        lo, hi = 0.0, 1.0
+        for _ in range(16):
+            t = (lo + hi) * 0.5
+            if curve(facial, t)[0] < y:
+                lo = t
+            else:
+                hi = t
+        return curve(facial, (lo + hi) * 0.5)
+
+    @cache
+    def parietal_curve(y):
+        # The upper posterior silhouette describes one uninterrupted elliptical
+        # arc. Offset the control-ring spline to that arc only on its rear side.
+        if y >= 132:
+            return 0.0
+        _, _, center, _, radius = skull_section(y)
+        rear = skull_profile(276, y, center - radius, pi)
+        height = min(1.0, max(-1.0, (y - 124.0) / 75.0))
+        ellipse = -22.5 + 3.5 * ramp((y - 49) / 40) - 80.4 * sqrt(1 - height * height)
+        return (ellipse - rear) * ramp((132 - y) / 23)
 
     def shape(x, y, d, t, a):
         front = max(0, cos(a))
-        nose = 3.0 * exp(-(((x - 276) / 6.7) ** 2) - ((y - 175) / 7) ** 2)
-        bridge = 1.15 * exp(-(((x - 276) / 6) ** 2) - ((y - 164) / 13) ** 2)
+        d = skull_profile(x, y, d, a) + parietal_curve(y) * ((1 - cos(a)) / 2) ** 1.15
+        nose = 5.0 * exp(-(((x - 276) / 6.7) ** 2) - ((y - 175) / 7) ** 2)
+        bridge = 1.85 * exp(-(((x - 276) / 6) ** 2) - ((y - 164) / 13) ** 2)
         sockets = -0.9 * exp(-(((abs(x - 276) - 29) / 13) ** 2) - ((y - 154) / 7) ** 2)
         return (
             x,
@@ -303,22 +332,23 @@ def head_and_hair(head, source):
     # Its dark edge remains attached as the head turns into profile.
     for side in (-1, 1):
         path = []
+        start = 7.2 / (len(facial) - 1)
         for i in range(27):
             q = i / 26
-            yy, xx, dd, rx, rd = curve(facial, 0.52 + 0.48 * q)
+            yy, xx, dd, rx, rd = curve(facial, start + (1 - start) * q)
             a = side * (pi * 0.5 - 0.078 * sin(pi * q))
             path.append(
                 (
                     xx + (rx + 0.21) * sin(a),
                     yy + 0.24 * q,
-                    dd + rd * cos(a),
+                    skull_profile(xx + rx * sin(a), yy, dd + rd * cos(a), a),
                     0.3 + 0.67 * sin(pi * q) ** 0.52,
                 )
             )
         stroke(head, path, "8b665e", 0.67, mat=wardrobe["head_trim"], steps=45, sides=6)
     for sign in (-1, 1):
-        oval(head, 276 + sign * 66, 158, -0.5, 10, 16, 8, "f1ccbf")
-        oval(head, 276 + sign * 69, 158, 6, 4.8, 9, 3, "e6b6b2")
+        oval(head, 276 + sign * 66, 158, -11.5, 10, 16, 8, "f1ccbf")
+        oval(head, 276 + sign * 69, 158, -5, 4.8, 9, 3, "e6b6b2")
     # Conforming facial regions animate the original hand-painted features.
     from facial_rig import make_face
 
@@ -326,7 +356,15 @@ def head_and_hair(head, source):
 
     from hair import make_hair
 
-    make_hair(head, source, curve, world)
+    def temple_skin(x, y):
+        _, cx, center, rx, rd = skull_section(round(y * 4) / 4)
+        unit_x = (x - cx) / rx
+        if abs(unit_x) >= 1:
+            return None
+        a = asin(unit_x)
+        return shape(x, y, center + rd * cos(a), 0, a)[2]
+
+    hair = make_hair(head, source, curve, world, temple_skin)
     enamel = wardrobe["head_trim"]
     for x, y in ((229, 47), (325, 47)):
         oval(head, x, y, -2, 8, 5.1, 7, "9e9dd9", enamel)
@@ -391,6 +429,7 @@ def head_and_hair(head, source):
         mat=enamel,
     )
     # The mint clip is a scalloped jelly silhouette seated on a fine barrette.
+    barrette_start = len(head.meshes[enamel][0])
     cx, cy = 320.8, 95.2
     shell = [
         (-9, 2),
@@ -440,6 +479,7 @@ def head_and_hair(head, source):
     stroke(head, [(320, 108.5, 72.4), (333.5, 102.3, 70.3)], "3c3931", 1.7, mat=enamel)
     for x, y, d in ((321.3, 107.8, 73.9), (332, 103, 71.7)):
         oval(head, x, y, d, 0.51, 0.51, 0.23, "beb694", enamel)
+    seat_barrette(head.meshes[enamel][0][barrette_start:], hair, head, world)
     # Fine black radio wires give the silver bob its long side silhouette.
     for s in (-1, 1):
         stroke(
